@@ -107,7 +107,7 @@ function viewOverblik() {
   return `${header('Kommandocentral')}
   <div class="grid">
     <section class="glass card span2 hero">
-      <img class="hero-bird" src="assets/bird.png" alt="" aria-hidden="true">
+      <span class="hero-arc" aria-hidden="true"></span><img class="hero-bird" src="assets/bird.png" alt="" aria-hidden="true">
       <div class="label">◉ SAMLEDE VISNINGER</div><div class="big">${num(totalViews || published.reduce((a, p) => a + p.views, 0))}</div>
       <div class="muted">${published.length} opslag på tværs af 3 kanaler</div>
       <div class="channels">${Object.entries(CHANNELS).map(([k, n]) => `<div class="ch"><b>${n}</b><span>${num(st[k]?.views)} visninger</span>
@@ -611,3 +611,29 @@ async function start() {
   if (/access_token/.test(location.hash)) history.replaceState(null, '', location.pathname);
   return start();
 })();
+
+// Lyset, der følger musen hen over glasset (som Apples liquid glass)
+let litEl = null; let raf = 0; let lastEv = null;
+document.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch') return;
+  lastEv = e;
+  if (raf) return;
+  raf = requestAnimationFrame(() => {
+    raf = 0;
+    const el = lastEv.target.closest?.('.glass');
+    if (litEl && litEl !== el) { litEl.classList.remove('lit'); if (litEl.classList.contains('hero')) litEl.style.transform = ''; }
+    litEl = el;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const x = lastEv.clientX - r.left; const y = lastEv.clientY - r.top;
+    el.style.setProperty('--mx', `${x}px`); el.style.setProperty('--my', `${y}px`);
+    el.classList.add('lit');
+    if (el.classList.contains('hero') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const rx = ((y / r.height) - .5) * -3; const ry = ((x / r.width) - .5) * 4;
+      el.style.transform = `perspective(1200px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+      el.style.setProperty('--px', `${(((x / r.width) - .5) * -14).toFixed(1)}px`);
+      el.style.setProperty('--py', `${(((y / r.height) - .5) * -10).toFixed(1)}px`);
+    }
+  });
+}, { passive: true });
+document.addEventListener('pointerleave', () => { if (litEl) { litEl.classList.remove('lit'); if (litEl.classList.contains('hero')) litEl.style.transform = ''; litEl = null; } });
