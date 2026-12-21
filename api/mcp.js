@@ -45,7 +45,7 @@ const IDEA_FIELDS = {
   notes: str('Noter'),
 };
 
-const TOOLS = [
+export const TOOLS = [
   { name: 'get_briefing', title: 'Dagens overblik', readOnly: true,
     description: 'Start her. Giver strategi, stilregler, dagsmål, dagens og morgendagens udgivelser, kladder til gennemsyn, åbne opgaver til dig, seneste kanaltal og de seneste handlinger i agent-loggen.',
     inputSchema: { type: 'object', properties: {} } },
@@ -129,7 +129,7 @@ async function log(q, actor, action, summary, refType = null, refId = null) {
 }
 
 // ---------- værktøjerne ----------
-const HANDLERS = {
+export const HANDLERS = {
   async get_briefing(q, a, actor) {
     const t0 = dkMidnight(dkDay(0));
     const t2 = dkMidnight(dkDay(2));

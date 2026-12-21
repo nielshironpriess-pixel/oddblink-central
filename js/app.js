@@ -48,7 +48,7 @@ const PROJECT_LINKS = {
 };
 const TO_NAMES = { both: 'Claude og ChatGPT', claude: 'Claude', chatgpt: 'ChatGPT' };
 
-const S = { tab: (location.hash.slice(1) || 'overblik'), posts: [], ideas: [], stats: [], settings: {}, tasks: [], activity: [], messages: [], fresh: new Set(), to: 'both', draft: '', enter: true };
+const S = { tab: (location.hash.slice(1) || 'overblik'), posts: [], ideas: [], stats: [], settings: {}, tasks: [], activity: [], messages: [], fresh: new Set(), to: 'both', draft: '', enter: true, typing: new Set() };
 let api;
 
 // ---------- grundlag ----------
@@ -283,7 +283,7 @@ function viewBeskeder() {
   <div class="chat-layout">
     <section class="glass card chat">
       <div class="seg" role="tablist">${Object.entries(TO_NAMES).map(([k, n]) => `<button class="seg-btn ${S.to === k ? 'on' : ''}" data-to="${k}">${k === 'both' ? 'Begge' : `${actor(k).icon} ${n}`}</button>`).join('')}</div>
-      <div class="thread" id="thread">${shown.length ? shown.map(bubble).join('') : `<div class="empty"><div class="empty-ico">✉</div><p>Skriv den første besked til ${esc(TO_NAMES[S.to])}.</p></div>`}</div>
+      <div class="thread" id="thread">${shown.length || S.typing.size ? shown.map(bubble).join('') + [...S.typing].map((a) => `<div class="msg ${actor(a).cls} typing"><span class="avatar ${actor(a).cls}">${actor(a).icon}</span><div class="bubble"><div class="msg-meta">${esc(actor(a).name)} skriver</div><span class="dots"><i></i><i></i><i></i></span></div></div>`).join('') : `<div class="empty"><div class="empty-ico">✉</div><p>Skriv den første besked til ${esc(TO_NAMES[S.to])}.</p></div>`}</div>
       <form class="composer" id="composer">
         <textarea id="draft" name="body" rows="1" placeholder="Skriv til ${esc(TO_NAMES[S.to])} …" required>${esc(S.draft)}</textarea>
         <button class="send" aria-label="Send">↑</button>
@@ -298,7 +298,7 @@ function viewBeskeder() {
       </section>
       <section class="glass card">
         <h2>Hvornår svarer de?</h2>
-        <p class="muted small">Agenterne læser beskederne her, hver gang de går i gang: Claude kl. 8.47 og 10.52, ChatGPT ved sine egne kørsler. Har det travlt, så åbn projektet og skriv "tjek beskeder i Centralen".</p>
+        <p class="muted small">Med det samme. Claude og ChatGPT svarer her i chatten på få sekunder og kan slå op og rette i Centralen imens. De læser også beskederne ved deres faste kørsler.</p>
       </section>
     </aside>
   </div>`;
@@ -400,11 +400,45 @@ const lines = (s) => String(s || '').split(/[\n,]/).map((x) => x.trim().replace(
 const srcText = (arr) => (arr || []).map((s) => (s.title ? `${s.title} | ${s.url}` : s.url)).join('\n');
 const parseSrc = (s) => String(s || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [a, b] = l.split('|').map((x) => x.trim()); return b ? { title: a, url: b } : { title: '', url: a }; });
 
+// Videoen øverst i opslaget: afspil den, eller upload den, hvis den mangler
+function mediaEmbed(url) {
+  const u = safeUrl(url);
+  if (!u) return '';
+  const yt = u.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,})/);
+  if (yt) return `<iframe src="https://www.youtube-nocookie.com/embed/${yt[1]}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`;
+  const drive = u.match(/drive\.google\.com\/file\/d\/([\w-]+)/);
+  if (drive) return `<iframe src="https://drive.google.com/file/d/${drive[1]}/preview" allow="autoplay" allowfullscreen></iframe>`;
+  if (/\.(jpe?g|png|webp|gif)(\?|$)/i.test(u)) return `<img src="${u}" alt="">`;
+  if (/\.(mp4|mov|webm|m4v)(\?|$)/i.test(u) || u.startsWith('blob:') || u.includes('/storage/v1/object/')) return `<video src="${u}" controls playsinline preload="metadata"></video>`;
+  return `<a class="btn" href="${u}" target="_blank" rel="noopener">▶ Åbn videoen</a>`;
+}
+function mediaBlock(p) {
+  return `<div class="media ${p.media_url ? '' : 'none'}" data-media="${p.id}">
+    ${p.media_url ? mediaEmbed(p.media_url) : '<div class="media-empty"><b>Ingen video endnu</b><span class="muted small">Upload filen her, eller bed agenten lægge et link i opslaget.</span></div>'}
+    <label class="btn small upload">${p.media_url ? 'Skift video' : '⬆ Upload video'}<input type="file" accept="video/*,image/*" hidden data-upload="${p.id}"></label>
+  </div>`;
+}
+document.addEventListener('change', async (e) => {
+  const inp = e.target.closest?.('[data-upload]');
+  if (!inp || !inp.files?.[0]) return;
+  const id = Number(inp.dataset.upload); const box = inp.closest('.media');
+  box?.classList.add('busy');
+  try {
+    const url = await api.uploadMedia(inp.files[0]);
+    const saved = await api.save('posts', { id, media_url: url });
+    const p = S.posts.find((x) => x.id === id); if (p) Object.assign(p, saved);
+    const mf = box?.closest('form')?.querySelector('[name="media_url"]'); if (mf) mf.value = url;
+    if (box) box.outerHTML = mediaBlock(p || saved);
+    toast('Videoen er uploadet');
+  } catch (err) { toast(err.message, true); box?.classList.remove('busy'); }
+});
+
 function openPost(id) {
   const p = id ? S.posts.find((x) => x.id === id) : { platform: 'youtube_shorts', status: 'draft', hashtags: [], people: [], sources: [] };
   if (!p) return;
   const sources = (p.sources || []).filter((s) => safeUrl(s.url)).map((s) => `<a href="${safeUrl(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a>`).join(' · ');
   modal(`<div class="modal-head"><h2>${id ? esc(p.title || 'Opslag') : 'Nyt opslag'}</h2>${id ? `<small class="muted">Oprettet af ${who(p.created_by)} · sidst ændret af ${who(p.updated_by)}</small>` : ''}</div>
+    ${id ? mediaBlock(p) : ''}
     ${p.review ? `<div class="note">✓ <b>Kvalitetskontrol:</b> ${esc(p.review)}</div>` : ''}
     <div class="two">${select('Platform', 'platform', PLATFORMS, p.platform)}${select('Status', 'status', POST_STATUS, p.status)}</div>
     ${field('Titel', 'title', p.title)}${field('Hook (første sekunder)', 'hook', p.hook, 'textarea', 2)}
@@ -417,7 +451,7 @@ function openPost(id) {
     ${field('Noter', 'notes', p.notes, 'textarea', 2)}
     <div class="row end">${id ? '<button class="btn danger" value="delete" formnovalidate>Slet</button>' : ''}<span class="grow"></span>
       <button class="btn" value="cancel" formnovalidate>Luk</button>
-      ${id && p.status === 'review' ? '<button class="btn" value="reject">Drop</button><button class="btn primary" value="approve">Godkend</button>' : '<button class="btn primary" value="save">Gem</button>'}</div>`,
+      ${id && ['review', 'draft'].includes(p.status) ? '<button class="btn" value="save">Gem</button><button class="btn" value="reject">Drop</button><button class="btn primary" value="approve">✓ Godkend</button>' : '<button class="btn primary" value="save">Gem</button>'}</div>`,
   async (f, action) => {
     if (action === 'delete') { if (!confirm('Slet opslaget?')) throw new Error('Annulleret'); await run(() => api.remove('posts', id), 'Slettet'); await api.log('delete_post', `Slettede "${p.title}"`, 'post', id); return; }
     const row = {
@@ -521,12 +555,27 @@ async function sendMessage() {
   const btn = $('#composer .send');
   btn?.classList.add('sending');
   try {
-    await api.save('messages', { sender: 'priess', recipient: S.to, body, read_by: ['priess'] });
+    const saved = await api.save('messages', { sender: 'priess', recipient: S.to, body, read_by: ['priess'] });
     S.draft = '';
     const d = $('#draft'); if (d) { d.value = ''; autoGrow(d); }
-    toast(`Sendt til ${TO_NAMES[S.to]}`);
+    askAgents(saved);
   } catch (e) { toast(e.message, true); }
   finally { btn?.classList.remove('sending'); }
+}
+// Bed Claude og/eller ChatGPT om at svare live; svarene kommer ind via realtime
+async function askAgents(msg) {
+  const agents = msg.recipient === 'both' ? ['claude', 'chatgpt'] : [msg.recipient];
+  agents.forEach((a) => S.typing.add(a));
+  render();
+  if (api.mode === 'demo') {
+    setTimeout(() => { agents.forEach((a) => { S.typing.delete(a); api.save('messages', { sender: a, recipient: 'priess', body: `(demo) ${actor(a).name} har læst: "${msg.body.slice(0, 60)}"`, reply_to: msg.id, read_by: [a], created_at: new Date().toISOString() }); }); }, 1400);
+    return;
+  }
+  try {
+    const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await api.token()}` }, body: JSON.stringify({ message_id: msg.id }) });
+    if (!r.ok) toast((await r.json().catch(() => ({}))).error || `Chatten svarede ${r.status}`, true);
+  } catch (e) { toast(e.message, true); }
+  finally { agents.forEach((a) => S.typing.delete(a)); render(); }
 }
 document.addEventListener('input', (e) => { if (e.target.id === 'draft') { S.draft = e.target.value; autoGrow(e.target); } });
 document.addEventListener('keydown', (e) => { if (e.target.id === 'draft' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMessage(); } });
@@ -560,7 +609,7 @@ function onChange(table, type, row, old) {
       S.fresh.add(`${table}:${id}`);
       setTimeout(() => { S.fresh.delete(`${table}:${id}`); }, 8000);
       if (table === 'activity' && row.actor !== 'priess') toast(`${actor(row.actor).name}: ${row.summary}`);
-      if (table === 'messages' && row.sender !== 'priess') toast(`${actor(row.sender).name} har svaret dig`);
+      if (table === 'messages' && row.sender !== 'priess') { S.typing.delete(row.sender); if (S.tab !== 'beskeder') toast(`${actor(row.sender).name} har svaret dig`); }
     }
   }
   clearTimeout(onChange.t);

@@ -43,6 +43,13 @@ export async function makeBackend() {
       if (id != null) return ok(await sb.from(table).update({ ...rest, ...stamp }).eq('id', id).select().single());
       return ok(await sb.from(table).insert({ ...rest, ...stamp }).select().single());
     },
+    async token() { return (await sb.auth.getSession()).data.session?.access_token || ''; },
+    async uploadMedia(file) {
+      const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const path = `${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.${ext}`;
+      ok(await sb.storage.from('media').upload(path, file, { contentType: file.type || 'video/mp4', upsert: false }));
+      return sb.storage.from('media').getPublicUrl(path).data.publicUrl;
+    },
     async remove(table, id) { ok(await sb.from(table).delete().eq('id', id)); },
     async upsertStats(row) { return ok(await sb.from('channel_stats').upsert({ ...row, updated_by: 'priess', updated_at: new Date().toISOString() }).select().single()); },
     async log(action, summary, ref_type = null, ref_id = null) { await sb.from('activity').insert({ actor: 'priess', action, summary, ref_type, ref_id }); },

@@ -172,3 +172,12 @@ begin
     end if;
   end loop;
 end $$;
+
+-- ---------- Videoer: offentlig bucket, kun du (logget ind) kan uploade ----------
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('media', 'media', true, 524288000, array['video/mp4','video/quicktime','video/webm','video/x-m4v','image/jpeg','image/png','image/webp','image/gif'])
+on conflict (id) do update set public = true, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+drop policy if exists "media upload" on storage.objects;
+create policy "media upload" on storage.objects for insert to authenticated with check (bucket_id = 'media');
+drop policy if exists "media read" on storage.objects;
+create policy "media read" on storage.objects for select to authenticated using (bucket_id = 'media');

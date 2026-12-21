@@ -59,6 +59,8 @@ export function demoBackend() {
     async signIn() {}, async signOut() {}, async setPassword() {},
     async loadAll() { return structuredClone({ posts: db.posts, ideas: db.ideas, stats: db.stats, settings: db.settings[0], tasks: db.tasks, activity: db.activity, messages: db.messages }); },
     subscribe(fn) { listener = fn; },
+    async token() { return ''; },
+    async uploadMedia(file) { return URL.createObjectURL(file); },
     async save(table, row) {
       const list = db[key[table]];
       const stamp = { updated_at: new Date().toISOString() };
