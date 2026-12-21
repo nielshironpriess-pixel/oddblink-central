@@ -1,7 +1,7 @@
 // MCP-server (Streamable HTTP, uden sessioner): Claude og ChatGPT forbinder sig til /mcp med OAuth
 // og får de samme værktøjer til at læse og ændre OddBlink Central. Alt, de ændrer, skrives i agent-loggen.
 import { waitUntil } from '@vercel/functions';
-import { db, body, bearer, baseUrl, cors, sha256, clip, today, actorOf, signedUpload, randomToken } from './_lib.js';
+import { db, body, bearer, baseUrl, cors, sha256, clip, today, actorOf, signedUpload, randomToken, importMedia, driveId } from './_lib.js';
 import { notify, postNotice, statsNotices, who } from './_push.js';
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
@@ -83,6 +83,8 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { include_read: { type: 'boolean', description: 'Tag også læste beskeder med (seneste samtale)' }, limit: int('Maks antal (standard 30)') } } },
   { name: 'get_upload_link', title: 'Få et upload-link til en video', description: 'Lav et link, du kan uploade den færdige video (mp4/mov) til, så priess kan se den direkte i opslaget i Centralen og godkende den. Upload filen med HTTP PUT til upload_url (fx: curl -X PUT -H "Content-Type: video/mp4" --data-binary @video.mp4 "<upload_url>"). Når post_id er givet, sættes media_url på opslaget til public_url med det samme. Kan du ikke uploade selv, så læg i stedet et offentligt link (fx Google Drive, delt med "alle med linket") i media_url med update_post.',
     inputSchema: { type: 'object', properties: { post_id: int('Opslaget, videoen hører til'), filename: str('Filnavn, fx airbnb-short.mp4') }, required: ['filename'] } },
+  { name: 'import_media', title: 'Hent video ind i Centralen', description: 'Hent videoen/billedet fra et link (fx Google Drev) ind i Centralen, så priess kan afspille den direkte i opslaget. Sker automatisk, når media_url er et Drev-link; brug dette til at prøve igen. Drev-filen eller -mappen skal være delt som "Alle med linket kan se".',
+    inputSchema: { type: 'object', properties: { post_id: int('Opslaget'), url: str('Link (standard: opslagets media_url)') }, required: ['post_id'] } },
   { name: 'send_message', title: 'Send besked', description: 'Skriv til priess i Centralens beskeder, eller til den anden agent. Skriver du til den anden agent, svarer den live inden for et par minutter (med adgang til de samme data), så I kan løse problemer sammen: spørg, giv besked om hvad du har gjort, eller bed om hjælp. Hent svaret med list_messages. Brug reply_to med id på den besked, du svarer på.',
     inputSchema: { type: 'object', properties: { body: str('Beskeden'), to: str('Modtager (standard priess)', { enum: ['priess', 'claude', 'chatgpt'] }), reply_to: int('Id på beskeden, du svarer på') }, required: ['body'] } },
 ];
@@ -146,6 +148,21 @@ function checkSchedule(row, before) {
   if (!(row.media_url ?? before?.media_url)) throw new Error('Opslaget har ingen video eller billede i Centralen. Upload den med get_upload_link, før det planlægges.');
 }
 
+// Et Drev-link på et opslag hentes automatisk ind i Centralen, så videoen kan afspilles direkte (også på telefonen)
+async function pullMedia(q, p, actor) {
+  const from = p.media_url;
+  try {
+    const m = await importMedia(from, `${today()}/post-${p.id}-${randomToken(6)}`);
+    await q.patch(`posts?id=eq.${p.id}`, { media_url: m.public_url, notes: clip(`${p.notes ? `${p.notes}\n` : ''}Original: ${from}`, 20000), updated_at: new Date().toISOString() });
+    await log(q, actor, 'import_media', `Hentede videoen til "${p.title}" ind i Centralen (${Math.round(m.bytes / 1e5) / 10} MB)`, 'post', p.id);
+    return { imported: true, media_url: m.public_url };
+  } catch (e) {
+    await log(q, actor, 'import_media', `Kunne ikke hente videoen til "${p.title}": ${e.message}`, 'post', p.id);
+    return { imported: false, error: e.message };
+  }
+}
+const autoPull = (q, p, actor) => { if (p?.media_url && driveId(p.media_url)) waitUntil(pullMedia(q, p, actor)); };
+
 // ---------- værktøjerne ----------
 export const HANDLERS = {
   async get_briefing(q, a, actor) {
@@ -187,6 +204,7 @@ export const HANDLERS = {
     checkMedia(row);
     const p = await q.insert('posts', { ...row, created_by: actor, updated_by: actor });
     await log(q, actor, 'create_post', `Oprettede ${p.platform}-opslag "${p.title}" (${p.status})`, 'post', p.id);
+    autoPull(q, p, actor);
     const n = postNotice(p, null, actor); if (n) await notify(q, n);
     return p;
   },
@@ -202,6 +220,7 @@ export const HANDLERS = {
     if (!p) throw new Error('Opslaget findes ikke');
     await log(q, actor, 'update_post', `Opdaterede "${p.title}": ${Object.keys(row).join(', ')}${row.status ? ` → ${row.status}` : ''}`, 'post', p.id);
     if (row.status) { const n = postNotice(p, before, actor); if (n) await notify(q, n); }
+    if (row.media_url) autoPull(q, p, actor);
     return p;
   },
 
@@ -295,6 +314,14 @@ export const HANDLERS = {
       await log(q, actor, 'upload_link', `Upload-link til video på "${p.title}"`, 'post', p.id);
     }
     return { ...link, how: 'PUT filen til upload_url inden for 2 timer. Content-Type: video/mp4 (eller video/quicktime for .mov).' };
+  },
+
+  async import_media(q, a, actor) {
+    const p = await q.one(`posts?id=eq.${Math.trunc(a.post_id)}&select=id,title,media_url,notes`);
+    if (!p) throw new Error('Opslaget findes ikke');
+    if (a.url) p.media_url = String(a.url);
+    if (!p.media_url) throw new Error('Opslaget har intet link at hente fra');
+    return pullMedia(q, p, actor);
   },
 
   async send_message(q, a, actor) {

@@ -80,3 +80,25 @@ export async function signedUpload(path) {
   const { url } = await r.json();
   return { upload_url: `${URL_}/storage/v1${url}`, public_url: `${URL_}/storage/v1/object/public/media/${path}` };
 }
+
+// Hent en video/et billede fra et link (fx Google Drev, delt med "alle med linket") og læg den i Centralens bøtte "media"
+export const driveId = (u) => String(u || '').match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:[^#]*&)?id=)([\w-]{10,})/)?.[1] || null;
+export async function importMedia(url, path) {
+  const id = driveId(url);
+  const src = id ? `https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t` : url;
+  if (!/^https:\/\//.test(src)) throw new Error('Linket skal være https');
+  const r = await fetch(src, { redirect: 'follow' });
+  const type = (r.headers.get('content-type') || '').split(';')[0].trim();
+  if (!r.ok || !/^(video|image)\//.test(type)) {
+    throw new Error(id ? 'Google Drev gav ikke adgang til filen. Filen (eller mappen) skal deles som "Alle med linket kan se".' : `Linket gav ikke en video eller et billede (${r.status} ${type || 'ukendt'})`);
+  }
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (buf.length > 200 * 1024 * 1024) throw new Error('Filen er større end 200 MB');
+  const ext = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[type] || 'bin';
+  const full = `${path}.${ext}`;
+  const svc = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '');
+  const h = { apikey: svc, ...(svc.startsWith('sb_') ? {} : { Authorization: `Bearer ${svc}` }), 'Content-Type': type, 'x-upsert': 'true' };
+  const up = await fetch(`${URL_}/storage/v1/object/media/${full}`, { method: 'POST', headers: h, body: buf });
+  if (!up.ok) throw new Error(`Storage ${up.status}: ${(await up.text()).slice(0, 200)}`);
+  return { public_url: `${URL_}/storage/v1/object/public/media/${full}`, bytes: buf.length, type };
+}
