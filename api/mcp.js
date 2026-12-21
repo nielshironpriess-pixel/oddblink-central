@@ -76,6 +76,11 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { summary: str('Hvad blev gjort'), action: str('Kort handlingsnavn, fx research, upload, review') }, required: ['summary'] } },
   { name: 'update_settings', title: 'Opdatér strategi og dagsmål', description: 'Ret dagsmål, strategi eller stilregler. Brug kun, når priess har bedt om det.',
     inputSchema: { type: 'object', properties: { daily_targets: { type: 'object', description: '{"youtube_shorts":4,"tiktok":4,"instagram_feed":4,"youtube_long":0}' }, goals: { type: 'object', description: '{"youtube":1000,"tiktok":1000,"instagram":1000}' }, strategy: str('Strategien'), style_rules: str('Stilreglerne') } } },
+  { name: 'list_messages', title: 'Læs beskeder', readOnly: false,
+    description: 'Læs beskeder fra priess (og den anden agent) til dig. Standard: kun ulæste; de markeres som læst. Svar med send_message.',
+    inputSchema: { type: 'object', properties: { include_read: { type: 'boolean', description: 'Tag også læste beskeder med (seneste samtale)' }, limit: int('Maks antal (standard 30)') } } },
+  { name: 'send_message', title: 'Send besked', description: 'Skriv til priess i Centralens beskeder (eller til den anden agent). Brug reply_to med id på den besked, du svarer på.',
+    inputSchema: { type: 'object', properties: { body: str('Beskeden'), to: str('Modtager (standard priess)', { enum: ['priess', 'claude', 'chatgpt'] }), reply_to: int('Id på beskeden, du svarer på') }, required: ['body'] } },
 ];
 
 // ---------- hjælpere ----------
@@ -113,6 +118,12 @@ const dkMidnight = (day) => {
 };
 const POST_LIST = 'id,platform,status,title,hook,scheduled_at,published_at,views,likes,shares,post_url,updated_by,updated_at';
 
+// Beskeder til agenten: fra andre end den selv, til den selv eller til begge
+async function inbox(q, actor, limit = 30) {
+  const rows = await q.get(`messages?recipient=in.(${actor},both)&order=created_at.desc&limit=${limit}&select=*`);
+  return (rows || []).filter((m) => m.sender !== actor).reverse();
+}
+
 async function log(q, actor, action, summary, refType = null, refId = null) {
   await q.insert('activity', { actor, action: clip(action, 60), summary: clip(summary, 2000), ref_type: refType, ref_id: refId }).catch((e) => console.error('log', e));
 }
@@ -131,7 +142,8 @@ const HANDLERS = {
       q.get('activity?order=created_at.desc&limit=20&select=actor,action,summary,created_at'),
       q.get('ideas?status=in.(new,approved)&order=created_at.desc&limit=15&select=id,title,hook,score,status,created_by'),
     ]);
-    return { you_are: actor, today_copenhagen: today(), settings, today_and_tomorrow: upcoming, drafts_to_review: review, your_open_tasks: tasks, latest_channel_stats: stats, fresh_ideas: ideas, recent_activity: activity };
+    const unread = (await inbox(q, actor)).filter((m) => !(m.read_by || []).includes(actor));
+    return { you_are: actor, unread_messages: unread.map(({ read_by, ...m }) => m), unread_note: unread.length ? 'Du har ulæste beskeder. Læs dem med list_messages og svar med send_message.' : undefined, today_copenhagen: today(), settings, today_and_tomorrow: upcoming, drafts_to_review: review, your_open_tasks: tasks, latest_channel_stats: stats, fresh_ideas: ideas, recent_activity: activity };
   },
 
   async list_posts(q, a) {
@@ -231,6 +243,23 @@ const HANDLERS = {
     return { ok: true };
   },
 
+  async list_messages(q, a, actor) {
+    const all = await inbox(q, actor, limitOf(a.limit, 30));
+    const unread = all.filter((m) => !(m.read_by || []).includes(actor));
+    for (const m of unread) await q.patch(`messages?id=eq.${m.id}`, { read_by: [...(m.read_by || []), actor] }).catch(() => {});
+    const shown = a.include_read ? all : unread;
+    return { messages: shown.map(({ read_by, ...m }) => m), unread: unread.length };
+  },
+
+  async send_message(q, a, actor) {
+    const to = a.to || 'priess';
+    if (!['priess', 'claude', 'chatgpt'].includes(to) || to === actor) throw new Error('Ugyldig modtager');
+    const text = clip(String(a.body || '').trim(), 8000);
+    if (!text) throw new Error('Beskeden er tom');
+    const m = await q.insert('messages', { sender: actor, recipient: to, body: text, reply_to: a.reply_to ? Math.trunc(a.reply_to) : null, read_by: [actor] });
+    return { id: m.id, sent: true };
+  },
+
   async update_settings(q, a, actor) {
     const row = { updated_by: actor, updated_at: new Date().toISOString() };
     if (a.daily_targets && typeof a.daily_targets === 'object') {
@@ -268,7 +297,7 @@ async function rpc(q, msg, who) {
         protocolVersion: v,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'oddblink-central', title: 'OddBlink Central', version: '1.0.0' },
-        instructions: 'OddBlink Central er den fælles redaktion for OddBlink (@oddblinkfacts), et engelsksproget faktamedie på YouTube Shorts, TikTok og Instagram. Claude og ChatGPT arbejder i de samme data. Kald altid get_briefing først, følg strategien og stilreglerne derfra, tag dine åbne opgaver, og afslut opgaver med update_task. Godkend eller udgiv aldrig selv: sæt færdige kladder til review, så godkender priess dem.',
+        instructions: 'OddBlink Central er den fælles redaktion for OddBlink (@oddblinkfacts), et engelsksproget faktamedie på YouTube Shorts, TikTok og Instagram. Claude og ChatGPT arbejder i de samme data. Kald altid get_briefing først, følg strategien og stilreglerne derfra, tag dine åbne opgaver, og afslut opgaver med update_task. Har du ulæste beskeder (unread_messages i briefingen), så læs dem med list_messages og svar med send_message. Godkend eller udgiv aldrig selv: sæt færdige kladder til review, så godkender priess dem.',
       });
     }
     case 'ping': return reply({});

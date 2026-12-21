@@ -106,6 +106,18 @@ create table if not exists public.activity (
 );
 create index if not exists activity_time on public.activity (created_at desc);
 
+-- ---------- Beskeder mellem dig, Claude og ChatGPT ----------
+create table if not exists public.messages (
+  id bigint generated always as identity primary key,
+  sender text not null check (sender in ('priess', 'claude', 'chatgpt')),
+  recipient text not null check (recipient in ('priess', 'claude', 'chatgpt', 'both')),
+  body text not null check (char_length(body) between 1 and 8000),
+  reply_to bigint,
+  read_by text[] not null default '{}',
+  created_at timestamptz not null default now()
+);
+create index if not exists messages_time on public.messages (created_at desc);
+
 -- ---------- OAuth til MCP (kun serveren med service-nøglen kan læse dem) ----------
 create table if not exists public.oauth_clients (
   client_id text primary key,
@@ -134,7 +146,7 @@ create table if not exists public.oauth_tokens (
 do $$
 declare t text;
 begin
-  foreach t in array array['posts', 'ideas', 'channel_stats', 'settings', 'tasks', 'activity'] loop
+  foreach t in array array['posts', 'ideas', 'channel_stats', 'settings', 'tasks', 'activity', 'messages'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "logged in" on public.%I', t);
     execute format('create policy "logged in" on public.%I for all to authenticated using (true) with check (true)', t);
@@ -154,7 +166,7 @@ grant usage, select on all sequences in schema public to service_role;
 do $$
 declare t text;
 begin
-  foreach t in array array['posts', 'ideas', 'channel_stats', 'settings', 'tasks', 'activity'] loop
+  foreach t in array array['posts', 'ideas', 'channel_stats', 'settings', 'tasks', 'activity', 'messages'] loop
     if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
       execute format('alter publication supabase_realtime add table public.%I', t);
     end if;

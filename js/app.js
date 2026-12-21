@@ -39,10 +39,16 @@ const ACTORS = { claude: { name: 'Claude', cls: 'claude', icon: '✳' }, chatgpt
 const actor = (a) => ACTORS[a] || { name: a, cls: 'other', icon: '•' };
 const TABS = [
   ['overblik', 'Overblik', '▦'], ['kalender', 'Kalender', '▤'], ['kladder', 'Kladder', '▷'], ['ideer', 'Idébank', '✦'],
-  ['statistik', 'Statistik', '▮'], ['strategi', 'Mål & strategi', '◎'], ['agenter', 'Agenter', '⚡'],
+  ['statistik', 'Statistik', '▮'], ['strategi', 'Mål & strategi', '◎'], ['agenter', 'Agenter', '⚡'], ['beskeder', 'Beskeder', '✉'],
 ];
+// Projekterne hvor du taler med agenterne direkte
+const PROJECT_LINKS = {
+  claude: 'https://claude.ai/code/project/chan_01TuKcauH192ZFjn3fMqQSXt',
+  chatgpt: 'https://chatgpt.com/g/g-p-6b21fa46ecdc8191b7a1760cd1deb101/project',
+};
+const TO_NAMES = { both: 'Claude og ChatGPT', claude: 'Claude', chatgpt: 'ChatGPT' };
 
-const S = { tab: (location.hash.slice(1) || 'overblik'), posts: [], ideas: [], stats: [], settings: {}, tasks: [], activity: [], fresh: new Set() };
+const S = { tab: (location.hash.slice(1) || 'overblik'), posts: [], ideas: [], stats: [], settings: {}, tasks: [], activity: [], messages: [], fresh: new Set(), to: 'both', draft: '', enter: true };
 let api;
 
 // ---------- grundlag ----------
@@ -101,7 +107,8 @@ function viewOverblik() {
   return `${header('Kommandocentral')}
   <div class="grid">
     <section class="glass card span2 hero">
-      <div class="label">SAMLEDE VISNINGER</div><div class="big">${num(totalViews || published.reduce((a, p) => a + p.views, 0))}</div>
+      <img class="hero-bird" src="assets/bird.png" alt="" aria-hidden="true">
+      <div class="label">◉ SAMLEDE VISNINGER</div><div class="big">${num(totalViews || published.reduce((a, p) => a + p.views, 0))}</div>
       <div class="muted">${published.length} opslag på tværs af 3 kanaler</div>
       <div class="channels">${Object.entries(CHANNELS).map(([k, n]) => `<div class="ch"><b>${n}</b><span>${num(st[k]?.views)} visninger</span>
         <div class="bar"><i style="width:${Math.min(100, ((st[k]?.followers || 0) / (goals[k] || 1000)) * 100)}%"></i></div>
@@ -259,18 +266,109 @@ function viewAgenter() {
   </div>`;
 }
 
-const VIEWS = { overblik: viewOverblik, kalender: viewKalender, kladder: viewKladder, ideer: viewIdeer, statistik: viewStatistik, strategi: viewStrategi, agenter: viewAgenter };
+function viewBeskeder() {
+  const msgs = [...S.messages].sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''));
+  const shown = S.to === 'both' ? msgs : msgs.filter((m) => [m.sender, m.recipient].includes(S.to) || (m.recipient === 'both' && m.sender === 'priess'));
+  const bubble = (m) => {
+    const mine = m.sender === 'priess';
+    const a = actor(m.sender);
+    const readers = (m.read_by || []).filter((r) => r !== m.sender).map((r) => actor(r).name);
+    return `<div class="msg ${mine ? 'mine' : a.cls} ${S.fresh.has(`messages:${m.id}`) ? 'pop' : ''}">
+      ${mine ? '' : `<span class="avatar ${a.cls}">${a.icon}</span>`}
+      <div class="bubble"><div class="msg-meta">${mine ? `til ${esc(TO_NAMES[m.recipient] || m.recipient)}` : `${esc(a.name)}`} · ${esc(time(m.created_at))}${dayKey(m.created_at) !== todayKey() ? ` · ${esc(dateShort(m.created_at))}` : ''}</div>
+      <div class="msg-body">${esc(m.body)}</div>
+      ${mine ? `<div class="msg-read">${readers.length ? `✓ Læst af ${esc(readers.join(' og '))}` : 'Venter på at blive læst'}</div>` : ''}</div></div>`;
+  };
+  return `${header('Beskeder')}
+  <div class="chat-layout">
+    <section class="glass card chat">
+      <div class="seg" role="tablist">${Object.entries(TO_NAMES).map(([k, n]) => `<button class="seg-btn ${S.to === k ? 'on' : ''}" data-to="${k}">${k === 'both' ? 'Begge' : `${actor(k).icon} ${n}`}</button>`).join('')}</div>
+      <div class="thread" id="thread">${shown.length ? shown.map(bubble).join('') : `<div class="empty"><div class="empty-ico">✉</div><p>Skriv den første besked til ${esc(TO_NAMES[S.to])}.</p></div>`}</div>
+      <form class="composer" id="composer">
+        <textarea id="draft" name="body" rows="1" placeholder="Skriv til ${esc(TO_NAMES[S.to])} …" required>${esc(S.draft)}</textarea>
+        <button class="send" aria-label="Send">↑</button>
+      </form>
+    </section>
+    <aside class="stack">
+      <section class="glass card">
+        <h2>Tal med dem direkte</h2>
+        <p class="muted small">Begge har et projekt, der hedder oddblink. Der kan du skrive til dem og få svar med det samme.</p>
+        <a class="btn project claude" href="${PROJECT_LINKS.claude}" target="_blank" rel="noopener">✳ Åbn oddblink i Claude</a>
+        <a class="btn project chatgpt" href="${PROJECT_LINKS.chatgpt}" target="_blank" rel="noopener">◍ Åbn oddblink i ChatGPT</a>
+      </section>
+      <section class="glass card">
+        <h2>Hvornår svarer de?</h2>
+        <p class="muted small">Agenterne læser beskederne her, hver gang de går i gang: Claude kl. 8.47 og 10.52, ChatGPT ved sine egne kørsler. Har det travlt, så åbn projektet og skriv "tjek beskeder i Centralen".</p>
+      </section>
+    </aside>
+  </div>`;
+}
+
+const VIEWS = { overblik: viewOverblik, kalender: viewKalender, kladder: viewKladder, ideer: viewIdeer, statistik: viewStatistik, strategi: viewStrategi, agenter: viewAgenter, beskeder: viewBeskeder };
 
 function render() {
   if (!VIEWS[S.tab]) S.tab = 'overblik';
   const scroll = window.scrollY;
+  const draftEl = $('#draft');
+  const focused = draftEl && document.activeElement === draftEl;
+  const caret = focused ? [draftEl.selectionStart, draftEl.selectionEnd] : null;
+  const threadAtBottom = (() => { const t = $('#thread'); return !t || t.scrollHeight - t.scrollTop - t.clientHeight < 60; })();
+  const prevInd = $('.tab-ind')?.getBoundingClientRect();
+  const navPrev = $('.topbar nav')?.getBoundingClientRect();
+  const unread = S.messages.filter((m) => m.sender !== 'priess' && !(m.read_by || []).includes('priess')).length;
   $('#app').innerHTML = `<header class="glass topbar">
       <div class="brand"><img src="assets/logo-192.png" class="logo" alt="" width="36" height="36"><span>ODD<b>BLINK</b></span>${api.mode === 'demo' ? '<span class="chip">demo</span>' : ''}</div>
-      <nav>${TABS.map(([k, n, i]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-go="${k}"><i>${i}</i>${n}</button>`).join('')}</nav>
+      <nav><span class="tab-ind" aria-hidden="true"></span>${TABS.map(([k, n, i]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-go="${k}"><i>${i}</i>${n}${k === 'beskeder' && unread ? `<span class="badge">${unread}</span>` : ''}</button>`).join('')}</nav>
+      <button class="icon-btn" data-act="refresh" aria-label="Opdater" title="Opdater"><span>↻</span></button>
       <button class="link small" data-act="logout">Log ud</button>
     </header>
-    <main>${VIEWS[S.tab]()}</main>`;
+    <main class="${S.enter ? 'enter' : ''}">${VIEWS[S.tab]()}</main>`;
+  S.enter = false;
   window.scrollTo(0, scroll);
+  placeIndicator(prevInd, navPrev);
+  const d = $('#draft');
+  if (d) {
+    autoGrow(d);
+    if (focused) { d.focus(); d.setSelectionRange(...caret); }
+    const t = $('#thread');
+    if (t && threadAtBottom) t.scrollTop = t.scrollHeight;
+  }
+  if (S.tab === 'beskeder') markRead();
+}
+
+// Den glidende "pille" under den valgte fane: start hvor den var, og glid hen til den nye
+function placeIndicator(prev, navPrev) {
+  const ind = $('.tab-ind'); const on = $('.tab.on'); const nav = $('.topbar nav');
+  if (!ind || !on || !nav) return;
+  const n = nav.getBoundingClientRect(); const r = on.getBoundingClientRect();
+  const to = `translate(${r.left - n.left + nav.scrollLeft}px, ${r.top - n.top}px)`;
+  if (prev && navPrev && prev.width) {
+    ind.style.transition = 'none';
+    ind.style.width = `${prev.width}px`; ind.style.height = `${prev.height}px`;
+    ind.style.transform = `translate(${prev.left - navPrev.left + nav.scrollLeft}px, ${prev.top - navPrev.top}px)`;
+    ind.getBoundingClientRect();
+    ind.style.transition = '';
+  }
+  ind.style.width = `${r.width}px`; ind.style.height = `${r.height}px`; ind.style.transform = to;
+  ind.classList.add('ready');
+}
+const autoGrow = (el) => { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 220)}px`; };
+
+async function markRead() {
+  const mine = S.messages.filter((m) => m.sender !== 'priess' && !(m.read_by || []).includes('priess'));
+  for (const m of mine) { m.read_by = [...(m.read_by || []), 'priess']; api.save('messages', { id: m.id, read_by: m.read_by }).catch(() => {}); }
+}
+
+async function refresh(btn) {
+  btn?.classList.add('spin');
+  try {
+    Object.assign(S, await api.loadAll());
+    api.subscribe(onChange);
+    S.enter = true;
+    render();
+    toast('Opdateret');
+  } catch (e) { toast(e.message, true); }
+  finally { setTimeout(() => $('.icon-btn')?.classList.remove('spin'), 400); }
 }
 
 // ---------- dialoger ----------
@@ -386,10 +484,11 @@ function openStats(platform) {
 
 // ---------- hændelser ----------
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-go],[data-post],[data-idea],[data-task],[data-act],[data-target],[data-stats],[data-copy]');
+  const el = e.target.closest('[data-go],[data-post],[data-idea],[data-task],[data-act],[data-target],[data-stats],[data-copy],[data-to]');
   if (!el || el.closest('dialog')) return;
   const d = el.dataset;
-  if (d.go) { S.tab = d.go; location.hash = d.go; window.scrollTo(0, 0); render(); return; }
+  if (d.go) { if (d.go !== S.tab) S.enter = true; S.tab = d.go; location.hash = d.go; window.scrollTo(0, 0); render(); if (d.go === 'beskeder') $('#draft')?.focus(); return; }
+  if (d.to) { S.to = d.to; render(); $('#draft')?.focus(); return; }
   if (d.post) return openPost(Number(d.post));
   if (d.idea) return openIdea(Number(d.idea));
   if (d.task) return openTask(Number(d.task));
@@ -408,10 +507,28 @@ document.addEventListener('click', async (e) => {
   if (d.act === 'new-idea') return openIdea(null);
   if (d.act === 'new-post') return openPost(null);
   if (d.act === 'task') return openTask(null, d.assignee || 'any');
+  if (d.act === 'refresh') return refresh(el);
   if (d.act === 'logout') { await api.signOut(); location.reload(); }
 });
 
+async function sendMessage() {
+  const body = S.draft.trim();
+  if (!body) return;
+  const btn = $('#composer .send');
+  btn?.classList.add('sending');
+  try {
+    await api.save('messages', { sender: 'priess', recipient: S.to, body, read_by: ['priess'] });
+    S.draft = '';
+    const d = $('#draft'); if (d) { d.value = ''; autoGrow(d); }
+    toast(`Sendt til ${TO_NAMES[S.to]}`);
+  } catch (e) { toast(e.message, true); }
+  finally { btn?.classList.remove('sending'); }
+}
+document.addEventListener('input', (e) => { if (e.target.id === 'draft') { S.draft = e.target.value; autoGrow(e.target); } });
+document.addEventListener('keydown', (e) => { if (e.target.id === 'draft' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMessage(); } });
+
 document.addEventListener('submit', async (e) => {
+  if (e.target.id === 'composer') { e.preventDefault(); return sendMessage(); }
   if (e.target.id !== 'strategy-form') return;
   e.preventDefault();
   const f = new FormData(e.target);
@@ -420,11 +537,12 @@ document.addEventListener('submit', async (e) => {
   await api.log('update_settings', 'Opdaterede mål, strategi og stilregler', 'settings', 1);
 });
 
-window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (t && t !== S.tab && VIEWS[t]) { S.tab = t; render(); } });
+window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (t && t !== S.tab && VIEWS[t]) { S.tab = t; S.enter = true; render(); } });
+window.addEventListener('resize', () => placeIndicator());
 
 // Realtime: læg ændringen ind, markér den som ny et øjeblik, og tegn siden igen (ikke mens en dialog er åben)
 function onChange(table, type, row, old) {
-  const key = { posts: 'posts', ideas: 'ideas', tasks: 'tasks', activity: 'activity', channel_stats: 'stats' }[table];
+  const key = { posts: 'posts', ideas: 'ideas', tasks: 'tasks', activity: 'activity', channel_stats: 'stats', messages: 'messages' }[table];
   if (table === 'settings') { if (row?.id === 1) S.settings = row; }
   else if (key === 'stats') {
     const i = S.stats.findIndex((r) => r.platform === row.platform && r.day === row.day);
@@ -438,6 +556,7 @@ function onChange(table, type, row, old) {
       S.fresh.add(`${table}:${id}`);
       setTimeout(() => { S.fresh.delete(`${table}:${id}`); }, 8000);
       if (table === 'activity' && row.actor !== 'priess') toast(`${actor(row.actor).name}: ${row.summary}`);
+      if (table === 'messages' && row.sender !== 'priess') toast(`${actor(row.sender).name} har svaret dig`);
     }
   }
   clearTimeout(onChange.t);

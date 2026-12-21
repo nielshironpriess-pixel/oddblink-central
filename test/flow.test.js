@@ -113,3 +113,23 @@ test('fornyelsesnøgle giver ny adgang og kan kun bruges én gang', async () => 
   const ping = await rpc(r1.body.access_token, 'ping', {});
   assert.deepEqual(ping.body.result, {});
 });
+
+test('beskeder: du skriver, agenten ser dem i briefingen, læser og svarer', async () => {
+  const claude = await connect('Claude');
+  fake.tables.messages = [
+    { id: 9001, sender: 'priess', recipient: 'claude', body: 'Hej Claude', read_by: [], created_at: new Date().toISOString() },
+    { id: 9002, sender: 'priess', recipient: 'chatgpt', body: 'Kun til GPT', read_by: [], created_at: new Date().toISOString() },
+    { id: 9003, sender: 'priess', recipient: 'both', body: 'Til begge', read_by: [], created_at: new Date().toISOString() },
+  ];
+  const brief = await rpc(claude.access_token, 'tools/call', { name: 'get_briefing', arguments: {} });
+  assert.deepEqual(brief.body.result.structuredContent.unread_messages.map((m) => m.id), [9001, 9003]);
+  const read = await rpc(claude.access_token, 'tools/call', { name: 'list_messages', arguments: {} });
+  assert.equal(read.body.result.structuredContent.unread, 2);
+  const again = await rpc(claude.access_token, 'tools/call', { name: 'list_messages', arguments: {} });
+  assert.equal(again.body.result.structuredContent.unread, 0);
+  const sent = await rpc(claude.access_token, 'tools/call', { name: 'send_message', arguments: { body: 'Hej igen', reply_to: 9001 } });
+  assert.equal(sent.body.result.isError, false);
+  const mine = fake.tables.messages.find((m) => m.body === 'Hej igen');
+  assert.equal(mine.sender, 'claude');
+  assert.equal(mine.recipient, 'priess');
+});

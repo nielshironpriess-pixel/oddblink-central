@@ -38,13 +38,17 @@ const db = {
     { id: 1, title: 'Gennemgå morgendagens fire manuskripter', details: 'Faktatjek og stram hooks.', assignee: 'claude', status: 'in_progress', result: '', created_by: 'priess', created_at: at(0, 9), updated_at: at(0, 9) },
     { id: 2, title: 'Producér Michael Burry-videoen', details: '', assignee: 'chatgpt', status: 'open', result: '', created_by: 'claude', created_at: at(0, 9, 5), updated_at: at(0, 9, 5) },
   ],
+  messages: [
+    { id: 102, sender: 'claude', recipient: 'priess', body: 'Burry-manuskriptet er faktatjekket. Beløbet i hooket passer med hans egen beretning.', reply_to: 101, read_by: ['claude'], created_at: at(0, 10, 56) },
+    { id: 101, sender: 'priess', recipient: 'both', body: 'Kan I gøre Burry-videoen klar til i aften?', reply_to: null, read_by: ['priess', 'claude'], created_at: at(0, 10, 40) },
+  ],
   activity: [
     { id: 3, actor: 'claude', action: 'update_post', summary: 'Opdaterede "Nike og vaffeljernet": review, status → review', created_at: at(0, 10, 55) },
     { id: 2, actor: 'chatgpt', action: 'create_post', summary: 'Oprettede tiktok-opslag "Wu-Tang Clans eneste album" (draft)', created_at: at(0, 10, 12) },
     { id: 1, actor: 'claude', action: 'add_idea', summary: 'Ny idé: "Michael Burry og boligmarkedet" (8/10)', created_at: at(0, 8, 50) },
   ],
 };
-const key = { posts: 'posts', ideas: 'ideas', channel_stats: 'stats', settings: 'settings', tasks: 'tasks', activity: 'activity' };
+const key = { posts: 'posts', ideas: 'ideas', channel_stats: 'stats', settings: 'settings', tasks: 'tasks', activity: 'activity', messages: 'messages' };
 
 export function demoBackend() {
   let listener = () => {};
@@ -53,7 +57,7 @@ export function demoBackend() {
     mode: 'demo',
     async session() { return { user: { email: 'demo@oddblink' } }; },
     async signIn() {}, async signOut() {}, async setPassword() {},
-    async loadAll() { return structuredClone({ posts: db.posts, ideas: db.ideas, stats: db.stats, settings: db.settings[0], tasks: db.tasks, activity: db.activity }); },
+    async loadAll() { return structuredClone({ posts: db.posts, ideas: db.ideas, stats: db.stats, settings: db.settings[0], tasks: db.tasks, activity: db.activity, messages: db.messages }); },
     subscribe(fn) { listener = fn; },
     async save(table, row) {
       const list = db[key[table]];
