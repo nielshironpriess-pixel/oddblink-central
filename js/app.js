@@ -315,6 +315,7 @@ function render() {
   const threadAtBottom = (() => { const t = $('#thread'); return !t || t.scrollHeight - t.scrollTop - t.clientHeight < 60; })();
   const prevInd = $('.tab-ind')?.getBoundingClientRect();
   const navPrev = $('.topbar nav')?.getBoundingClientRect();
+  const navScroll = $('.topbar nav')?.scrollLeft || 0;
   const unread = S.messages.filter((m) => m.sender !== 'priess' && !(m.read_by || []).includes('priess')).length;
   const sideStats = latestStats();
   $('#app').innerHTML = `<header class="glass topbar">
@@ -329,7 +330,10 @@ function render() {
     <main class="${S.enter ? 'enter' : ''}">${VIEWS[S.tab]()}</main>`;
   S.enter = false;
   window.scrollTo(0, scroll);
+  const nav = $('.topbar nav');
+  if (nav) nav.scrollLeft = navScroll; // menuen i bunden (telefon) springer ikke tilbage
   placeIndicator(prevInd, navPrev);
+  centerTab(nav);
   const d = $('#draft');
   if (d) {
     autoGrow(d);
@@ -355,6 +359,13 @@ function placeIndicator(prev, navPrev) {
   }
   ind.style.width = `${r.width}px`; ind.style.height = `${r.height}px`; ind.style.transform = to;
   ind.classList.add('ready');
+}
+// Telefon: rul menuen i bunden, så den valgte fane står i midten
+function centerTab(nav) {
+  const on = $('.tab.on');
+  if (!nav || !on || nav.scrollWidth <= nav.clientWidth) return;
+  const left = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
+  nav.scrollTo({ left: Math.max(0, left), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 const autoGrow = (el) => { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 220)}px`; };
 
@@ -690,3 +701,7 @@ document.addEventListener('pointermove', (e) => {
   });
 }, { passive: true });
 document.addEventListener('pointerleave', () => { if (litEl) { litEl.classList.remove('lit'); if (litEl.classList.contains('hero')) litEl.style.transform = ''; litEl = null; } });
+
+// Som en app på telefonen: ingen knib-zoom (iOS Safari ignorerer user-scalable=no)
+for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
