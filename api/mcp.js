@@ -83,6 +83,8 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { include_read: { type: 'boolean', description: 'Tag også læste beskeder med (seneste samtale)' }, limit: int('Maks antal (standard 30)') } } },
   { name: 'get_upload_link', title: 'Få et upload-link til en video', description: 'Lav et link, du kan uploade den færdige video (mp4/mov) til, så priess kan se den direkte i opslaget i Centralen og godkende den. Upload filen med HTTP PUT til upload_url (fx: curl -X PUT -H "Content-Type: video/mp4" --data-binary @video.mp4 "<upload_url>"). Når post_id er givet, sættes media_url på opslaget til public_url med det samme. Kan du ikke uploade selv, så læg i stedet et offentligt link (fx Google Drive, delt med "alle med linket") i media_url med update_post.',
     inputSchema: { type: 'object', properties: { post_id: int('Opslaget, videoen hører til'), filename: str('Filnavn, fx airbnb-short.mp4') }, required: ['filename'] } },
+  { name: 'get_pipeline', title: 'Se pipelinen (2 dage frem)', readOnly: true, description: 'Vis i dag, i morgen og i overmorgen: hvilke af de fire faste formater (Instagram-opslag, Instagram-reel, TikTok, YouTube Short) der er dækket, og hvor der er huller eller mangler video.',
+    inputSchema: { type: 'object', properties: {} } },
   { name: 'import_media', title: 'Hent video ind i Centralen', description: 'Hent videoen/billedet fra et link (fx Google Drev) ind i Centralen, så priess kan afspille den direkte i opslaget. Sker automatisk, når media_url er et Drev-link; brug dette til at prøve igen. Drev-filen eller -mappen skal være delt som "Alle med linket kan se".',
     inputSchema: { type: 'object', properties: { post_id: int('Opslaget'), url: str('Link (standard: opslagets media_url)') }, required: ['post_id'] } },
   { name: 'send_message', title: 'Send besked', description: 'Skriv til priess i Centralens beskeder, eller til den anden agent. Skriver du til den anden agent, svarer den live inden for et par minutter (med adgang til de samme data), så I kan løse problemer sammen: spørg, giv besked om hvad du har gjort, eller bed om hjælp. Hent svaret med list_messages. Brug reply_to med id på den besked, du svarer på.',
@@ -163,6 +165,28 @@ async function pullMedia(q, p, actor) {
 }
 const autoPull = (q, p, actor) => { if (p?.media_url && driveId(p.media_url)) waitUntil(pullMedia(q, p, actor)); };
 
+// Pipelinen: priess vil altid være 2 dage frem med mindst ét Instagram-opslag, én Instagram-reel, én TikTok og én YouTube Short pr. dag
+export const PIPELINE = ['instagram_feed', 'instagram_reel', 'tiktok', 'youtube_shorts'];
+export const PIPELINE_RULE = 'Vi skal altid være 2 dage frem: i dag, i morgen og i overmorgen skal hver have mindst ét instagram_feed, én instagram_reel, én tiktok og én youtube_shorts (eller dagsmålet, hvis det er højere). Claude fylder huller med researchede kladder (create_post status draft med titel, hook, manuskript, kilder og tidspunkt) og bestiller videoen hos ChatGPT med create_task "Producér: <titel> (opslag #id)". ChatGPT producerer, lægger filen i Drev-mappen "OddBlink – videoer til Centralen", sætter media_url og status review. priess godkender.';
+async function pipeline(q, settings) {
+  const t = settings?.daily_targets || {};
+  const from = dkMidnight(dkDay(0)); const to = dkMidnight(dkDay(3));
+  const posts = (await q.get(`posts?scheduled_at=gte.${from}&scheduled_at=lt.${to}&status=neq.rejected&select=id,title,platform,status,scheduled_at,media_url`)) || [];
+  const dayOf = (iso) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Copenhagen' });
+  const days = [0, 1, 2].map((i) => {
+    const day = dkDay(i);
+    const slots = PIPELINE.map((platform) => {
+      const list = posts.filter((p) => p.platform === platform && dayOf(p.scheduled_at) === day);
+      const need = Math.max(1, Math.trunc(Number(t[platform]) || 0));
+      return { platform, need, have: list.length, missing: Math.max(0, need - list.length), posts: list.map(({ id, title, status, media_url }) => ({ id, title, status, has_media: !!media_url })) };
+    });
+    return { day, slots };
+  });
+  const gaps = days.flatMap((d) => d.slots.filter((x) => x.missing).map((x) => ({ day: d.day, platform: x.platform, missing: x.missing })));
+  const unmade = days.flatMap((d) => d.slots.flatMap((x) => x.posts.filter((p) => !p.has_media).map((p) => ({ day: d.day, platform: x.platform, ...p }))));
+  return { rule: PIPELINE_RULE, days, gaps, posts_without_media: unmade };
+}
+
 // ---------- værktøjerne ----------
 export const HANDLERS = {
   async get_briefing(q, a, actor) {
@@ -178,7 +202,12 @@ export const HANDLERS = {
       q.get('ideas?status=in.(new,approved)&order=created_at.desc&limit=15&select=id,title,hook,score,status,created_by'),
     ]);
     const unread = (await inbox(q, actor)).filter((m) => !(m.read_by || []).includes(actor));
-    return { you_are: actor, unread_messages: unread.map(({ read_by, ...m }) => m), unread_note: unread.length ? 'Du har ulæste beskeder. Læs dem med list_messages og svar med send_message.' : undefined, today_copenhagen: today(), settings, today_and_tomorrow: upcoming, drafts_to_review: review, your_open_tasks: tasks, latest_channel_stats: stats, fresh_ideas: ideas, recent_activity: activity };
+    const pipe = await pipeline(q, settings);
+    return { you_are: actor, unread_messages: unread.map(({ read_by, ...m }) => m), unread_note: unread.length ? 'Du har ulæste beskeder. Læs dem med list_messages og svar med send_message.' : undefined, today_copenhagen: today(), pipeline: pipe, pipeline_note: pipe.gaps.length ? `Der er ${pipe.gaps.length} huller i de næste 2 dage. Se pipeline.rule for, hvem der gør hvad.` : 'Pipelinen er fuld de næste 2 dage.', settings, today_and_tomorrow: upcoming, drafts_to_review: review, your_open_tasks: tasks, latest_channel_stats: stats, fresh_ideas: ideas, recent_activity: activity };
+  },
+
+  async get_pipeline(q) {
+    return pipeline(q, await q.one('settings?id=eq.1&select=daily_targets'));
   },
 
   async list_posts(q, a) {

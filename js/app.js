@@ -30,7 +30,8 @@ const PLATFORMS = {
   instagram_story: { name: 'Instagram Story', icon: ic('camera'), cls: 'ig' },
   youtube_long: { name: 'YouTube · lang', icon: ic('play'), cls: 'yt' },
 };
-const TARGETS = ['youtube_shorts', 'tiktok', 'instagram_feed', 'youtube_long'];
+const TARGETS = ['youtube_shorts', 'tiktok', 'instagram_feed', 'instagram_reel', 'youtube_long'];
+const PIPE = ['instagram_feed', 'instagram_reel', 'tiktok', 'youtube_shorts'];
 const CHANNELS = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram' };
 const CHANNEL_OF = { youtube_shorts: 'youtube', youtube_long: 'youtube', tiktok: 'tiktok', instagram_feed: 'instagram', instagram_reel: 'instagram', instagram_story: 'instagram' };
 const POST_STATUS = { draft: 'Kladde', review: 'Til gennemsyn', approved: 'Godkendt', scheduled: 'Planlagt', published: 'Udgivet', rejected: 'Droppet' };
@@ -107,6 +108,34 @@ function postRow(p, { showDay = false } = {}) {
     ${statusChip(p.status)}</button>`;
 }
 
+// 2 dage frem: hver dag skal have alle fire faste formater. Rød = hul, gul = i produktion, grøn = klar
+function pipelineCard() {
+  const t = S.settings.daily_targets || {};
+  const names = ['I dag', 'I morgen', 'Overmorgen'];
+  let holes = 0;
+  const rows = [0, 1, 2].map((i) => {
+    const d = new Date(); d.setDate(d.getDate() + i);
+    const key = dayKey(d.toISOString());
+    const list = scheduledOn(key);
+    const cells = PIPE.map((k) => {
+      const need = Math.max(1, Number(t[k]) || 0);
+      const mine = list.filter((p) => p.platform === k);
+      const ready = mine.filter((p) => ['approved', 'scheduled', 'published'].includes(p.status)).length;
+      const state = mine.length < need ? 'hole' : ready >= need ? 'ok' : 'wip';
+      if (state === 'hole') holes += need - mine.length;
+      const label = state === 'hole' ? (mine.length ? `${mine.length}/${need}` : 'Mangler') : state === 'ok' ? 'Klar' : (mine.some((p) => p.status === 'review') ? 'Gennemsyn' : 'Laves');
+      const first = mine[0];
+      return `<button class="pipe ${state}" ${first ? `data-post="${first.id}"` : 'data-go="kalender"'}>${plat(k)}<b>${label}</b></button>`;
+    }).join('');
+    return `<div class="pipe-day"><span class="pipe-name">${names[i]}</span><div class="pipe-cells">${cells}</div></div>`;
+  }).join('');
+  return `<section class="glass card span2 pipeline">
+    <div class="card-head"><h2>2 dage frem</h2><span class="pill small ${holes ? 'warn' : 'done'}">${holes ? `${holes} huller` : 'Alt dækket'}</span></div>
+    ${rows}
+    <p class="muted small">Claude fylder hullerne med historier og bestiller videoen. ChatGPT laver den. Du godkender.</p>
+  </section>`;
+}
+
 function viewOverblik() {
   const st = latestStats();
   const goals = S.settings.goals || {};
@@ -127,6 +156,7 @@ function viewOverblik() {
         <div class="bar"><i style="width:${Math.min(100, ((st[k]?.followers || 0) / (goals[k] || 1000)) * 100)}%"></i></div>
         <small>${num(st[k]?.followers)} / ${num(goals[k] || 1000)} følgere</small></div>`).join('')}</div>
     </section>
+    ${pipelineCard()}
     <section class="glass card">
       <div class="card-head"><h2>I dag</h2><button class="link" data-go="kalender">Kalender</button></div>
       ${today.length ? today.map((p) => postRow(p)).join('') : '<p class="muted">Intet planlagt i dag.</p>'}

@@ -524,3 +524,22 @@ dialog.modal .modal-head, dialog.modal form > h2:first-child { padding-right: 48
   input, textarea, select { -webkit-user-select: text; user-select: text; }
 }
 .media .drive-open { position: absolute; left: 10px; bottom: 10px; }
+/* 2 dage frem */
+.pipeline .pipe-day { display: grid; grid-template-columns: 96px 1fr; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid rgba(0,0,0,.06); }
+.pipeline .pipe-day:first-of-type { border-top: 0; }
+.pipeline .pipe-name { font-weight: 700; }
+.pipeline .pipe-cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.pipe { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px; border-radius: 14px; border: 1px solid transparent; background: rgba(255,255,255,.6); text-align: left; cursor: pointer; font: inherit; color: inherit; min-width: 0; }
+.pipe small, .pipe .plat { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.pipe b { font-size: 13px; }
+.pipe.hole { background: rgba(230,1,19,.08); border-color: rgba(230,1,19,.35); }
+.pipe.hole b { color: #c8000f; }
+.pipe.wip { background: rgba(245,166,35,.12); border-color: rgba(245,166,35,.35); }
+.pipe.wip b { color: #8a5a00; }
+.pipe.ok { background: rgba(46,160,90,.1); border-color: rgba(46,160,90,.3); }
+.pipe.ok b { color: #1f7a45; }
+.pill.warn { background: rgba(230,1,19,.1); color: #c8000f; }
+@media (max-width: 900px) {
+  .pipeline .pipe-day { grid-template-columns: 1fr; gap: 6px; }
+  .pipeline .pipe-cells { grid-template-columns: repeat(2, 1fr); }
+}
