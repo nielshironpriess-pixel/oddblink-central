@@ -1,5 +1,6 @@
 // OddBlink Central: én side med faner. Alt hentes én gang og holdes opdateret via realtime,
 // så det, Claude og ChatGPT laver gennem MCP, dukker op med det samme.
+import { mountWorkshop } from './workshop.js?v=2';
 import { ic } from './icons.js';
 import { makeBackend } from './data.js';
 
@@ -137,15 +138,6 @@ function pipelineCard() {
 }
 
 // Værkstedet: Claude og ChatGPT arbejder sammen. Scenen bygges ud fra det, der faktisk sker i Centralen
-const bot = (cls) => `<svg class="bot ${cls}" viewBox="0 0 120 120" aria-hidden="true">
-  <ellipse class="shadow" cx="60" cy="112" rx="30" ry="5"/>
-  <g class="body-g"><line class="ant" x1="60" y1="22" x2="60" y2="10"/><circle class="ant-dot" cx="60" cy="8" r="5"/>
-  <rect class="body" x="26" y="22" width="68" height="62" rx="22"/>
-  <rect class="face" x="36" y="34" width="48" height="30" rx="12"/>
-  <g class="eyes"><ellipse cx="50" cy="49" rx="4.5" ry="5.5"/><ellipse cx="70" cy="49" rx="4.5" ry="5.5"/></g>
-  <path class="mouth" d="M53 57 q7 5 14 0"/>
-  <rect class="arm l" x="14" y="50" width="14" height="9" rx="4.5"/><rect class="arm r" x="92" y="50" width="14" height="9" rx="4.5"/>
-  <rect class="leg" x="40" y="84" width="12" height="20" rx="6"/><rect class="leg" x="68" y="84" width="12" height="20" rx="6"/></g></svg>`;
 function workshopState() {
   const now = Date.now(); const H = 36e5;
   const last = (a) => S.activity.find((x) => x.actor === a);
@@ -173,31 +165,15 @@ function workshopState() {
     drafts: S.posts.filter((p) => p.status === 'draft').length,
     queue: prod.length,
     review: S.posts.filter((p) => p.status === 'review').length,
+    titles: [...S.posts.filter((p) => ['draft', 'review'].includes(p.status)), ...prod.map((t) => ({ title: short(t.title), platform: 'youtube_shorts' }))]
+      .map((p) => ({ title: p.title, platform: p.platform })).slice(0, 12),
   };
 }
 function workshopCard() {
-  const w = workshopState();
-  const plane = w.talk ? `<div class="plane ${w.talk.sender === 'claude' ? 'to-r' : 'to-l'}">${ic('message')}</div>
-    <div class="ws-bubble ${w.talk.sender}">${esc(w.talk.body.replace(/[*_`#]/g, '').slice(0, 70))}${w.talk.body.length > 70 ? '…' : ''}</div>` : '';
-  return `<section class="glass card span2 workshop" aria-label="Værkstedet">
+  return `<section class="glass card span2 workshop" aria-label="Værkstedet: Claude og ChatGPT arbejder sammen">
     <div class="card-head"><h2>Værkstedet</h2><span class="pill small"><span class="dot live"></span> live</span></div>
-    <div class="ws-stage">
-      <div class="ws-wall"></div>
-      <div class="ws-agent claude m-${w.claude.mode}">
-        <div class="prop">${w.claude.mode === 'research' ? '<span class="lens"></span><span class="paper p1"></span><span class="paper p2"></span>' : w.claude.mode === 'check' ? '<span class="clip"><i></i><i></i><i></i></span>' : w.claude.mode === 'write' ? '<span class="laptop"><i></i></span>' : '<span class="zzz">z<b>z</b><i>z</i></span>'}</div>
-        ${bot('claude')}<div class="tag">Claude</div><div class="doing">${esc(w.claude.text)}</div>
-      </div>
-      <div class="ws-belt"><div class="belt-track"></div>
-        <div class="belt-items">${Array.from({ length: Math.min(6, Math.max(2, w.drafts + w.queue)) }, (_, i) => `<span class="pkg" style="--i:${i}"></span>`).join('')}</div>
-        <div class="belt-stats"><span><b>${w.drafts}</b> kladder</span><span><b>${w.queue}</b> i produktion</span></div>
-      </div>
-      <div class="ws-agent chatgpt m-${w.gpt.mode}">
-        <div class="prop">${w.gpt.mode === 'edit' ? '<span class="film"><i></i><i></i><i></i><i></i></span><span class="clap"></span>' : w.gpt.mode === 'upload' ? '<span class="cloud"></span><span class="up"></span>' : w.gpt.mode === 'wait' ? '<span class="mug"></span>' : '<span class="zzz">z<b>z</b><i>z</i></span>'}</div>
-        ${bot('chatgpt')}<div class="tag">ChatGPT</div><div class="doing">${esc(w.gpt.text)}</div>
-      </div>
-      <button class="ws-inbox ${w.review ? 'has' : ''}" data-go="kladder"><span class="tray">${ic('check')}</span><b>${w.review}</b><small>venter på dig</small></button>
-      ${plane}
-    </div>
+    <canvas id="ws-canvas" class="ws-canvas"></canvas>
+    <p class="muted small">Scenen følger, hvad Claude og ChatGPT faktisk laver lige nu. Tryk på den for konfetti.</p>
   </section>`;
 }
 
@@ -891,6 +867,7 @@ function hideSplash() {
   hideSplash();
   if (!session) return loginView();
   if (invite) return passwordView();
+  mountWorkshop(workshopState);
   if (/access_token/.test(location.hash)) history.replaceState(null, '', location.pathname);
   return start();
 })();
