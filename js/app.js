@@ -1,0 +1,494 @@
+// OddBlink Central: én side med faner. Alt hentes én gang og holdes opdateret via realtime,
+// så det, Claude og ChatGPT laver gennem MCP, dukker op med det samme.
+import { makeBackend } from './data.js';
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const safeUrl = (u) => (/^https:\/\//i.test(String(u || '')) ? esc(u) : '');
+const nf = new Intl.NumberFormat('da-DK');
+const num = (n) => nf.format(Number(n) || 0);
+const TZ = 'Europe/Copenhagen';
+const dayKey = (iso) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: TZ });
+const todayKey = () => new Date().toLocaleDateString('sv-SE', { timeZone: TZ });
+const time = (iso) => new Date(iso).toLocaleTimeString('da-DK', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
+const dateLong = (iso) => new Date(iso).toLocaleDateString('da-DK', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' });
+const dateShort = (iso) => new Date(iso).toLocaleDateString('da-DK', { timeZone: TZ, day: 'numeric', month: 'short' });
+const ago = (iso) => {
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 60) return 'lige nu';
+  if (s < 3600) return `${Math.floor(s / 60)} min. siden`;
+  if (s < 86400) return `${Math.floor(s / 3600)} t. siden`;
+  return dateShort(iso);
+};
+
+const PLATFORMS = {
+  youtube_shorts: { name: 'YouTube Shorts', icon: '▶', cls: 'yt' },
+  tiktok: { name: 'TikTok', icon: '♪', cls: 'tt' },
+  instagram_feed: { name: 'Instagram-opslag', icon: '◎', cls: 'ig' },
+  instagram_reel: { name: 'Instagram Reel', icon: '◎', cls: 'ig' },
+  instagram_story: { name: 'Instagram Story', icon: '◎', cls: 'ig' },
+  youtube_long: { name: 'YouTube · lang', icon: '▶', cls: 'yt' },
+};
+const TARGETS = ['youtube_shorts', 'tiktok', 'instagram_feed', 'youtube_long'];
+const CHANNELS = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram' };
+const CHANNEL_OF = { youtube_shorts: 'youtube', youtube_long: 'youtube', tiktok: 'tiktok', instagram_feed: 'instagram', instagram_reel: 'instagram', instagram_story: 'instagram' };
+const POST_STATUS = { draft: 'Kladde', review: 'Til gennemsyn', approved: 'Godkendt', scheduled: 'Planlagt', published: 'Udgivet', rejected: 'Droppet' };
+const IDEA_STATUS = { new: 'Ny', approved: 'Godkendt', in_production: 'I produktion', used: 'Brugt', rejected: 'Droppet' };
+const TASK_STATUS = { open: 'Åben', in_progress: 'I gang', done: 'Færdig', blocked: 'Blokeret' };
+const ACTORS = { claude: { name: 'Claude', cls: 'claude', icon: '✳' }, chatgpt: { name: 'ChatGPT', cls: 'chatgpt', icon: '◍' }, priess: { name: 'Dig', cls: 'me', icon: '●' } };
+const actor = (a) => ACTORS[a] || { name: a, cls: 'other', icon: '•' };
+const TABS = [
+  ['overblik', 'Overblik', '▦'], ['kalender', 'Kalender', '▤'], ['kladder', 'Kladder', '▷'], ['ideer', 'Idébank', '✦'],
+  ['statistik', 'Statistik', '▮'], ['strategi', 'Mål & strategi', '◎'], ['agenter', 'Agenter', '⚡'],
+];
+
+const S = { tab: (location.hash.slice(1) || 'overblik'), posts: [], ideas: [], stats: [], settings: {}, tasks: [], activity: [], fresh: new Set() };
+let api;
+
+// ---------- grundlag ----------
+function toast(msg, bad = false) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = `toast show${bad ? ' bad' : ''}`;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => { t.className = 'toast'; }, 3200);
+}
+async function run(fn, okMsg) {
+  try { const r = await fn(); if (okMsg) toast(okMsg); return r; } catch (e) { toast(e.message, true); throw e; }
+}
+
+function latestStats() {
+  const out = {};
+  for (const r of S.stats) if (!out[r.platform] || r.day > out[r.platform].day) out[r.platform] = r;
+  return out;
+}
+const scheduledOn = (key) => S.posts.filter((p) => p.scheduled_at && dayKey(p.scheduled_at) === key && p.status !== 'rejected').sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at));
+
+function statusChip(st, map = POST_STATUS) { return `<span class="chip st-${esc(st)}">${esc(map[st] || st)}</span>`; }
+function plat(p) { const x = PLATFORMS[p] || { name: p, icon: '•', cls: '' }; return `<span class="plat ${x.cls}"><i>${x.icon}</i>${esc(x.name)}</span>`; }
+function who(a) { const x = actor(a); return `<span class="who ${x.cls}"><i>${x.icon}</i>${esc(x.name)}</span>`; }
+
+// ---------- visninger ----------
+function header(title) {
+  const queue = S.posts.filter((p) => p.status === 'review').length;
+  const last = S.activity[0];
+  return `<div class="page-head">
+    <div><div class="eyebrow">${esc(dateLong(new Date().toISOString()).toUpperCase())}</div><h1>${esc(title)}</h1></div>
+    <div class="head-pills">
+      <span class="pill">◷ ${last ? `Sidst: ${esc(actor(last.actor).name)} ${esc(ago(last.created_at))}` : 'Ingen aktivitet endnu'}</span>
+      <button class="pill" data-go="kladder">Til gennemsyn · ${queue}</button>
+      <button class="pill accent" data-act="new-idea">✦ Ny idé</button>
+    </div></div>`;
+}
+
+function postRow(p, { showDay = false } = {}) {
+  return `<button class="row-item" data-post="${p.id}">
+    <span class="time">${p.scheduled_at ? `${showDay ? `${esc(dateShort(p.scheduled_at))} · ` : ''}${esc(time(p.scheduled_at))}` : '—'}</span>
+    <span class="grow"><b>${esc(p.title || '(uden titel)')}</b><small>${plat(p.platform)}</small></span>
+    ${statusChip(p.status)}</button>`;
+}
+
+function viewOverblik() {
+  const st = latestStats();
+  const goals = S.settings.goals || {};
+  const tk = todayKey();
+  const today = scheduledOn(tk);
+  const totalViews = Object.values(st).reduce((a, r) => a + (r.views || 0), 0);
+  const published = S.posts.filter((p) => p.status === 'published');
+  const top = [...published].sort((a, b) => b.views - a.views).slice(0, 5);
+  const review = S.posts.filter((p) => p.status === 'review' || p.status === 'draft').slice(0, 6);
+  const targets = S.settings.daily_targets || {};
+  return `${header('Kommandocentral')}
+  <div class="grid">
+    <section class="glass card span2 hero">
+      <div class="label">SAMLEDE VISNINGER</div><div class="big">${num(totalViews || published.reduce((a, p) => a + p.views, 0))}</div>
+      <div class="muted">${published.length} opslag på tværs af 3 kanaler</div>
+      <div class="channels">${Object.entries(CHANNELS).map(([k, n]) => `<div class="ch"><b>${n}</b><span>${num(st[k]?.views)} visninger</span>
+        <div class="bar"><i style="width:${Math.min(100, ((st[k]?.followers || 0) / (goals[k] || 1000)) * 100)}%"></i></div>
+        <small>${num(st[k]?.followers)} / ${num(goals[k] || 1000)} følgere</small></div>`).join('')}</div>
+    </section>
+    <section class="glass card">
+      <div class="card-head"><h2>I dag</h2><button class="link" data-go="kalender">Kalender</button></div>
+      ${today.length ? today.map((p) => postRow(p)).join('') : '<p class="muted">Intet planlagt i dag.</p>'}
+      <div class="targets">${TARGETS.filter((k) => (targets[k] || 0) > 0).map((k) => {
+        const n = today.filter((p) => p.platform === k || (k === 'instagram_feed' && p.platform.startsWith('instagram'))).length;
+        return `<span class="pill small ${n >= targets[k] ? 'done' : ''}">${esc(PLATFORMS[k].name)} ${n}/${targets[k]}</span>`;
+      }).join('')}</div>
+    </section>
+    <section class="glass card">
+      <div class="card-head"><h2>Flest visninger</h2><button class="link" data-go="statistik">Se alle</button></div>
+      ${top.length ? top.map((p, i) => `<button class="row-item" data-post="${p.id}"><span class="rank">${i + 1}</span><span class="grow"><b>${esc(p.title)}</b><small>${esc(dateShort(p.published_at || p.scheduled_at || p.created_at))} · ${esc(PLATFORMS[p.platform]?.name)}</small></span><b>${num(p.views)}</b></button>`).join('') : '<p class="muted">Ingen udgivne endnu.</p>'}
+    </section>
+    <section class="glass card">
+      <div class="card-head"><h2>Til gennemsyn</h2><button class="link" data-go="kladder">Kladder</button></div>
+      ${review.length ? review.map((p) => postRow(p)).join('') : '<p class="muted">Ingen kladder lige nu.</p>'}
+    </section>
+    <section class="glass card">
+      <div class="card-head"><h2>Agenterne lige nu</h2><button class="link" data-go="agenter">Agenter</button></div>
+      ${activityList(6)}
+    </section>
+  </div>`;
+}
+
+function viewKalender() {
+  const days = [];
+  for (let i = -1; i < 13; i++) { const d = new Date(Date.now() + i * 864e5); days.push(d.toLocaleDateString('sv-SE', { timeZone: TZ })); }
+  const unscheduled = S.posts.filter((p) => !p.scheduled_at && ['approved', 'review', 'draft'].includes(p.status));
+  return `${header('Kalender')}
+  <div class="cal">${days.map((k) => {
+    const list = scheduledOn(k);
+    return `<section class="glass card day ${k === todayKey() ? 'today' : ''}"><div class="card-head"><h3>${esc(dateLong(`${k}T12:00:00Z`))}</h3><span class="muted small">${list.length} opslag</span></div>
+      ${list.length ? list.map((p) => postRow(p)).join('') : '<p class="muted small">Intet planlagt</p>'}</section>`;
+  }).join('')}</div>
+  ${unscheduled.length ? `<section class="glass card"><h2>Uden tidspunkt</h2>${unscheduled.map((p) => postRow(p)).join('')}</section>` : ''}`;
+}
+
+function viewKladder() {
+  const groups = ['review', 'draft', 'approved', 'scheduled', 'published', 'rejected'];
+  return `${header('Kladder')}
+  <div class="toolbar"><button class="btn primary" data-act="new-post">+ Nyt opslag</button></div>
+  ${groups.map((g) => {
+    const list = S.posts.filter((p) => p.status === g).sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+    if (!list.length) return '';
+    return `<section class="glass card"><div class="card-head"><h2>${esc(POST_STATUS[g])}</h2><span class="muted small">${list.length}</span></div>
+      ${list.slice(0, g === 'published' ? 30 : 100).map((p) => `<button class="row-item" data-post="${p.id}">
+        <span class="grow"><b>${esc(p.title || '(uden titel)')}</b><small>${plat(p.platform)} · ${p.scheduled_at ? `${esc(dateShort(p.scheduled_at))} ${esc(time(p.scheduled_at))}` : 'intet tidspunkt'} · sidst ${who(p.updated_by)}</small>
+        ${p.review ? `<small class="review-line">✓ ${esc(p.review.slice(0, 140))}</small>` : ''}</span>
+        ${g === 'review' ? '<span class="chip st-review">Godkend?</span>' : ''}</button>`).join('')}</section>`;
+  }).join('')}`;
+}
+
+function viewIdeer() {
+  const order = ['new', 'approved', 'in_production', 'used', 'rejected'];
+  return `${header('Idébank')}
+  <div class="toolbar"><button class="btn primary" data-act="new-idea">✦ Ny idé</button></div>
+  ${order.map((g) => {
+    const list = S.ideas.filter((i) => i.status === g);
+    if (!list.length) return '';
+    return `<section class="glass card"><div class="card-head"><h2>${esc(IDEA_STATUS[g])}</h2><span class="muted small">${list.length}</span></div>
+      <div class="idea-grid">${list.map((i) => `<button class="idea ${S.fresh.has(`ideas:${i.id}`) ? 'fresh' : ''}" data-idea="${i.id}">
+        <div class="idea-top">${i.score ? `<span class="score">${i.score}/10</span>` : ''}${i.category ? `<span class="chip">${esc(i.category)}</span>` : ''}${who(i.created_by)}</div>
+        <b>${esc(i.title)}</b><p>${esc((i.hook || i.angle || '').slice(0, 180))}</p></button>`).join('')}</div></section>`;
+  }).join('')}`;
+}
+
+function viewStatistik() {
+  const st = latestStats();
+  const byChannel = (k) => S.stats.filter((r) => r.platform === k).sort((a, b) => a.day.localeCompare(b.day)).slice(-30);
+  const spark = (rows, field) => {
+    const vals = rows.map((r) => r[field] || 0);
+    if (vals.length < 2) return '<div class="muted small">For få dage endnu</div>';
+    const max = Math.max(...vals, 1); const w = 260; const h = 56;
+    const pts = vals.map((v, i) => `${(i / (vals.length - 1)) * w},${h - (v / max) * (h - 4) - 2}`).join(' ');
+    return `<svg viewBox="0 0 ${w} ${h}" class="spark" aria-hidden="true"><polyline points="${pts}" /></svg>`;
+  };
+  const published = S.posts.filter((p) => p.status === 'published').sort((a, b) => b.views - a.views);
+  return `${header('Statistik')}
+  <div class="grid">${Object.entries(CHANNELS).map(([k, n]) => `<section class="glass card">
+    <div class="card-head"><h2>${n}</h2><button class="link" data-stats="${k}">Indtast tal</button></div>
+    <div class="big small-big">${num(st[k]?.followers)} <span class="muted small">følgere</span></div>
+    <div class="muted">${num(st[k]?.views)} visninger i alt · opdateret ${st[k] ? esc(dateShort(`${st[k].day}T12:00:00Z`)) : '–'}</div>
+    ${spark(byChannel(k), 'followers')}</section>`).join('')}</div>
+  <section class="glass card"><h2>Alle udgivne opslag</h2>
+    <table class="tbl"><thead><tr><th>Opslag</th><th>Platform</th><th>Dato</th><th>Visninger</th><th>Likes</th><th>Delinger</th></tr></thead><tbody>
+    ${published.map((p) => `<tr data-post="${p.id}"><td>${esc(p.title)}</td><td>${esc(PLATFORMS[p.platform]?.name)}</td><td>${esc(dateShort(p.published_at || p.scheduled_at || p.created_at))}</td><td>${num(p.views)}</td><td>${num(p.likes)}</td><td>${num(p.shares)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Ingen endnu</td></tr>'}
+    </tbody></table></section>`;
+}
+
+function viewStrategi() {
+  const s = S.settings;
+  const goals = s.goals || {};
+  return `${header('Mål & strategi')}
+  <form id="strategy-form" class="stack">
+    <section class="glass card"><h2>Mål (følgere)</h2><div class="goal-grid">
+      ${Object.entries(CHANNELS).map(([k, n]) => `<label>${n}<input type="number" min="0" name="goal_${k}" value="${Number(goals[k] || 1000)}"></label>`).join('')}</div></section>
+    <section class="glass card"><h2>Strategi</h2><textarea name="strategy" rows="8">${esc(s.strategy)}</textarea></section>
+    <section class="glass card"><h2>Stilregler</h2><p class="muted small">Begge agenter læser dem, før de laver noget.</p><textarea name="style_rules" rows="8">${esc(s.style_rules)}</textarea></section>
+    <div class="toolbar"><button class="btn primary">Gem</button>${s.updated_by ? `<span class="muted small">Sidst ændret af ${who(s.updated_by)}</span>` : ''}</div>
+  </form>`;
+}
+
+function activityList(limit = 50) {
+  const list = S.activity.slice(0, limit);
+  if (!list.length) return '<p class="muted">Ingen handlinger endnu. Når Claude eller ChatGPT gør noget, står det her med det samme.</p>';
+  return `<ul class="log">${list.map((a) => `<li class="${S.fresh.has(`activity:${a.id}`) ? 'fresh' : ''}">${who(a.actor)}<span class="grow">${esc(a.summary)}</span><time>${esc(ago(a.created_at))}</time></li>`).join('')}</ul>`;
+}
+
+function viewAgenter() {
+  const t = S.settings.daily_targets || {};
+  const mcp = `${location.origin}/mcp`;
+  const lastOf = (a) => S.activity.find((x) => x.actor === a);
+  const tasks = S.tasks.filter((x) => x.status !== 'done').concat(S.tasks.filter((x) => x.status === 'done').slice(0, 10));
+  return `${header('Agenter')}
+  <div class="grid">
+    <section class="glass card">
+      <div class="card-head"><h2>Opslag pr. dag</h2><span class="label">DAGLIGT</span></div>
+      ${TARGETS.map((k) => `<div class="stepper">${plat(k)}<span class="grow"></span>
+        <button class="round" data-target="${k}" data-d="-1" ${!(t[k] > 0) ? 'disabled' : ''} aria-label="Færre">−</button><b>${Number(t[k] || 0)}</b>
+        <button class="round" data-target="${k}" data-d="1" aria-label="Flere">+</button></div>`).join('')}
+      <p class="muted small">Agenterne læser dagsmålene, hver gang de starter. 0 stopper nye opslag i formatet.</p>
+    </section>
+    ${['claude', 'chatgpt'].map((a) => {
+      const l = lastOf(a);
+      const mine = S.tasks.filter((x) => (x.assignee === a || x.assignee === 'any') && x.status !== 'done').length;
+      return `<section class="glass card agent ${a}">
+        <div class="label">${a === 'claude' ? 'ANTHROPIC · OPUS 5.5' : 'OPENAI · GPT-6.3 ASTRA'}</div>
+        <h2>${actor(a).icon} ${actor(a).name}</h2>
+        <p class="status-line"><span class="dot ${l && Date.now() - new Date(l.created_at) < 36e5 ? 'live' : ''}"></span>${l ? `Sidst aktiv ${esc(ago(l.created_at))}` : 'Ikke forbundet endnu'}</p>
+        <p>${l ? esc(l.summary) : 'Forbind via MCP nedenfor.'}</p>
+        <p class="muted small">${mine} åbne opgaver</p>
+        <button class="btn light" data-act="task" data-assignee="${a}">Giv ${actor(a).name} en opgave</button></section>`;
+    }).join('')}
+    <section class="glass card span2">
+      <div class="card-head"><h2>Live agent-log</h2><span class="pill small"><span class="dot live"></span> live</span></div>
+      ${activityList(60)}
+    </section>
+    <section class="glass card span2">
+      <div class="card-head"><h2>Opgaver</h2><button class="btn primary small" data-act="task">+ Ny opgave</button></div>
+      ${tasks.length ? tasks.map((x) => `<button class="row-item" data-task="${x.id}"><span class="grow"><b>${esc(x.title)}</b><small>til ${x.assignee === 'any' ? 'begge agenter' : who(x.assignee)} · fra ${who(x.created_by)} · ${esc(ago(x.created_at))}</small>${x.result ? `<small class="review-line">${esc(x.result.slice(0, 160))}</small>` : ''}</span>${statusChip(x.status, TASK_STATUS)}</button>`).join('') : '<p class="muted">Ingen opgaver.</p>'}
+    </section>
+    <section class="glass card span2">
+      <h2>Forbind en agent</h2>
+      <p>Begge agenter bruger den samme MCP-server med OAuth-login. Du godkender hver af dem én gang.</p>
+      <div class="copy"><code>${esc(mcp)}</code><button class="btn small" data-copy="${esc(mcp)}">Kopiér</button></div>
+      <div class="two">
+        <div><b>Claude</b><ol><li>claude.ai → Indstillinger → <b>Connectors</b> → <b>Add custom connector</b>.</li><li>Navn: <i>OddBlink Central</i>, URL: adressen ovenfor.</li><li>Tryk <b>Connect</b>, log ind her og tryk <b>Giv adgang</b>.</li></ol></div>
+        <div><b>ChatGPT</b><ol><li>ChatGPT → Indstillinger → <b>Apps</b> → Avanceret → slå <b>Udviklertilstand</b> til.</li><li><b>Opret app</b>: navn <i>OddBlink Central</i>, MCP-URL ovenfor, godkendelse <b>OAuth</b>.</li><li>Log ind her og tryk <b>Giv adgang</b>. Slå appen til i OddBlink-tråden.</li></ol></div>
+      </div>
+    </section>
+  </div>`;
+}
+
+const VIEWS = { overblik: viewOverblik, kalender: viewKalender, kladder: viewKladder, ideer: viewIdeer, statistik: viewStatistik, strategi: viewStrategi, agenter: viewAgenter };
+
+function render() {
+  if (!VIEWS[S.tab]) S.tab = 'overblik';
+  const scroll = window.scrollY;
+  $('#app').innerHTML = `<header class="glass topbar">
+      <div class="brand"><img src="assets/icon.svg" alt="" width="36" height="36"><span>ODD<b>BLINK</b></span>${api.mode === 'demo' ? '<span class="chip">demo</span>' : ''}</div>
+      <nav>${TABS.map(([k, n, i]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-go="${k}"><i>${i}</i>${n}</button>`).join('')}</nav>
+      <button class="link small" data-act="logout">Log ud</button>
+    </header>
+    <main>${VIEWS[S.tab]()}</main>`;
+  window.scrollTo(0, scroll);
+}
+
+// ---------- dialoger ----------
+function modal(html, onSubmit) {
+  const d = document.createElement('dialog');
+  d.className = 'glass modal';
+  d.innerHTML = `<form method="dialog" class="stack">${html}</form>`;
+  document.body.append(d);
+  d.addEventListener('close', () => d.remove());
+  d.querySelector('form').addEventListener('submit', async (e) => {
+    const btn = e.submitter;
+    if (btn?.value === 'cancel') return;
+    e.preventDefault();
+    try { await onSubmit(new FormData(e.target), btn?.value, d); d.close(); } catch { /* toast viser fejlen */ }
+  });
+  d.showModal();
+  return d;
+}
+const field = (label, name, value = '', type = 'text', extra = '') => `<label>${label}${type === 'textarea'
+  ? `<textarea name="${name}" rows="${extra || 4}">${esc(value)}</textarea>`
+  : `<input type="${type}" name="${name}" value="${esc(value)}" ${extra}>`}</label>`;
+const select = (label, name, map, value) => `<label>${label}<select name="${name}">${Object.entries(map).map(([k, v]) => `<option value="${k}" ${k === value ? 'selected' : ''}>${esc(typeof v === 'string' ? v : v.name)}</option>`).join('')}</select></label>`;
+const toLocalInput = (iso) => { if (!iso) return ''; const d = new Date(iso); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+const lines = (s) => String(s || '').split(/[\n,]/).map((x) => x.trim().replace(/^#/, '')).filter(Boolean);
+const srcText = (arr) => (arr || []).map((s) => (s.title ? `${s.title} | ${s.url}` : s.url)).join('\n');
+const parseSrc = (s) => String(s || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [a, b] = l.split('|').map((x) => x.trim()); return b ? { title: a, url: b } : { title: '', url: a }; });
+
+function openPost(id) {
+  const p = id ? S.posts.find((x) => x.id === id) : { platform: 'youtube_shorts', status: 'draft', hashtags: [], people: [], sources: [] };
+  if (!p) return;
+  const sources = (p.sources || []).filter((s) => safeUrl(s.url)).map((s) => `<a href="${safeUrl(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a>`).join(' · ');
+  modal(`<div class="modal-head"><h2>${id ? esc(p.title || 'Opslag') : 'Nyt opslag'}</h2>${id ? `<small class="muted">Oprettet af ${who(p.created_by)} · sidst ændret af ${who(p.updated_by)}</small>` : ''}</div>
+    ${p.review ? `<div class="note">✓ <b>Kvalitetskontrol:</b> ${esc(p.review)}</div>` : ''}
+    <div class="two">${select('Platform', 'platform', PLATFORMS, p.platform)}${select('Status', 'status', POST_STATUS, p.status)}</div>
+    ${field('Titel', 'title', p.title)}${field('Hook (første sekunder)', 'hook', p.hook, 'textarea', 2)}
+    ${field('Manuskript', 'script', p.script, 'textarea', 8)}${field('Caption', 'caption', p.caption, 'textarea', 3)}
+    <div class="two">${field('Hashtags (komma)', 'hashtags', (p.hashtags || []).join(', '))}${field('Personer/billeder (komma)', 'people', (p.people || []).join(', '))}</div>
+    ${field('Kilder (én pr. linje: titel | https://…)', 'sources', srcText(p.sources), 'textarea', 3)}${sources ? `<p class="small">${sources}</p>` : ''}
+    <div class="two">${field('Planlagt', 'scheduled_at', toLocalInput(p.scheduled_at), 'datetime-local')}${field('Link til opslaget', 'post_url', p.post_url, 'url')}</div>
+    ${field('Video/billede (link)', 'media_url', p.media_url, 'url')}
+    <div class="four">${field('Visninger', 'views', p.views || 0, 'number', 'min="0"')}${field('Likes', 'likes', p.likes || 0, 'number', 'min="0"')}${field('Kommentarer', 'comments', p.comments || 0, 'number', 'min="0"')}${field('Delinger', 'shares', p.shares || 0, 'number', 'min="0"')}</div>
+    ${field('Noter', 'notes', p.notes, 'textarea', 2)}
+    <div class="row end">${id ? '<button class="btn danger" value="delete" formnovalidate>Slet</button>' : ''}<span class="grow"></span>
+      <button class="btn" value="cancel" formnovalidate>Luk</button>
+      ${id && p.status === 'review' ? '<button class="btn" value="reject">Drop</button><button class="btn primary" value="approve">Godkend</button>' : '<button class="btn primary" value="save">Gem</button>'}</div>`,
+  async (f, action) => {
+    if (action === 'delete') { if (!confirm('Slet opslaget?')) throw new Error('Annulleret'); await run(() => api.remove('posts', id), 'Slettet'); await api.log('delete_post', `Slettede "${p.title}"`, 'post', id); return; }
+    const row = {
+      id: id ?? undefined, platform: f.get('platform'), status: f.get('status'), title: f.get('title'), hook: f.get('hook'), script: f.get('script'), caption: f.get('caption'),
+      hashtags: lines(f.get('hashtags')), people: lines(f.get('people')), sources: parseSrc(f.get('sources')),
+      scheduled_at: f.get('scheduled_at') ? new Date(f.get('scheduled_at')).toISOString() : null, post_url: f.get('post_url'), media_url: f.get('media_url'),
+      views: Number(f.get('views')) || 0, likes: Number(f.get('likes')) || 0, comments: Number(f.get('comments')) || 0, shares: Number(f.get('shares')) || 0, notes: f.get('notes'),
+    };
+    if (action === 'approve') row.status = 'approved';
+    if (action === 'reject') row.status = 'rejected';
+    if (!id) { delete row.id; row.created_by = 'priess'; }
+    const saved = await run(() => api.save('posts', row), action === 'approve' ? 'Godkendt' : 'Gemt');
+    if (action === 'approve' || action === 'reject' || p.status !== row.status) await api.log(action === 'approve' ? 'approve_post' : 'update_post', `${action === 'approve' ? 'Godkendte' : action === 'reject' ? 'Droppede' : 'Opdaterede'} "${saved.title}"${action === 'save' ? ` → ${POST_STATUS[row.status]}` : ''}`, 'post', saved.id);
+  });
+}
+
+function openIdea(id) {
+  const i = id ? S.ideas.find((x) => x.id === id) : { status: 'new', people: [], sources: [] };
+  if (!i) return;
+  modal(`<div class="modal-head"><h2>${id ? esc(i.title) : 'Ny idé'}</h2>${id ? `<small class="muted">Fra ${who(i.created_by)} · ${esc(ago(i.created_at))}</small>` : ''}</div>
+    ${field('Titel', 'title', i.title, 'text', 'required')}${field('Historien', 'angle', i.angle, 'textarea', 4)}${field('Hook', 'hook', i.hook, 'textarea', 2)}
+    <div class="three">${field('Kategori', 'category', i.category)}${field('Score 1-10', 'score', i.score ?? '', 'number', 'min="1" max="10"')}${select('Status', 'status', IDEA_STATUS, i.status)}</div>
+    ${field('Personer/billeder (komma)', 'people', (i.people || []).join(', '))}${field('Kilder (titel | https://…)', 'sources', srcText(i.sources), 'textarea', 3)}
+    ${field('Noter', 'notes', i.notes, 'textarea', 2)}
+    <div class="row end">${id ? '<button class="btn danger" value="delete" formnovalidate>Slet</button>' : ''}<span class="grow"></span><button class="btn" value="cancel" formnovalidate>Luk</button>
+      ${id ? '<button class="btn" value="produce">Bestil video</button>' : ''}<button class="btn primary" value="save">Gem</button></div>`,
+  async (f, action) => {
+    if (action === 'delete') { await run(() => api.remove('ideas', id), 'Slettet'); return; }
+    const row = { title: f.get('title'), angle: f.get('angle'), hook: f.get('hook'), category: f.get('category'), score: f.get('score') ? Number(f.get('score')) : null, status: f.get('status'), people: lines(f.get('people')), sources: parseSrc(f.get('sources')), notes: f.get('notes') };
+    if (id) row.id = id; else row.created_by = 'priess';
+    if (action === 'produce') row.status = 'approved';
+    const saved = await run(() => api.save('ideas', row), 'Gemt');
+    if (!id) await api.log('add_idea', `Ny idé: "${saved.title}"`, 'idea', saved.id);
+    if (action === 'produce') {
+      const t = await api.save('tasks', { title: `Producér: ${saved.title}`, details: `Lav en video ud fra idé #${saved.id} i idébanken, følg stilreglerne, og læg den som kladde til gennemsyn.`, assignee: 'chatgpt', created_by: 'priess' });
+      await api.log('create_task', `Bestilte video til ChatGPT: "${saved.title}"`, 'task', t.id);
+      toast('Bestilt hos ChatGPT');
+    }
+  });
+}
+
+function openTask(id, assignee = 'any') {
+  const t = id ? S.tasks.find((x) => x.id === id) : { assignee, status: 'open' };
+  if (!t) return;
+  modal(`<div class="modal-head"><h2>${id ? esc(t.title) : 'Ny opgave'}</h2>${id ? `<small class="muted">Fra ${who(t.created_by)} · ${esc(ago(t.created_at))}</small>` : ''}</div>
+    ${field('Opgave', 'title', t.title, 'text', 'required')}${field('Detaljer', 'details', t.details, 'textarea', 4)}
+    <div class="two">${select('Til', 'assignee', { claude: 'Claude', chatgpt: 'ChatGPT', any: 'Begge / den første', priess: 'Mig' }, t.assignee)}${select('Status', 'status', TASK_STATUS, t.status)}</div>
+    ${id ? field('Resultat', 'result', t.result, 'textarea', 4) : ''}
+    <div class="row end">${id ? '<button class="btn danger" value="delete" formnovalidate>Slet</button>' : ''}<span class="grow"></span><button class="btn" value="cancel" formnovalidate>Luk</button><button class="btn primary" value="save">Gem</button></div>`,
+  async (f, action) => {
+    if (action === 'delete') { await run(() => api.remove('tasks', id), 'Slettet'); return; }
+    const row = { title: f.get('title'), details: f.get('details'), assignee: f.get('assignee'), status: f.get('status') };
+    if (id) { row.id = id; row.result = f.get('result'); } else row.created_by = 'priess';
+    const saved = await run(() => api.save('tasks', row), 'Gemt');
+    if (!id) await api.log('create_task', `Ny opgave til ${saved.assignee === 'any' ? 'begge' : actor(saved.assignee).name}: "${saved.title}"`, 'task', saved.id);
+  });
+}
+
+function openStats(platform) {
+  const st = latestStats()[platform] || {};
+  modal(`<h2>${esc(CHANNELS[platform])}: dagens tal</h2>
+    <div class="three">${field('Dato', 'day', todayKey(), 'date')}${field('Følgere', 'followers', st.followers ?? '', 'number', 'min="0"')}${field('Visninger i alt', 'views', st.views ?? '', 'number', 'min="0"')}</div>
+    <div class="row end"><button class="btn" value="cancel" formnovalidate>Luk</button><button class="btn primary">Gem</button></div>`,
+  async (f) => {
+    await run(() => api.upsertStats({ platform, day: f.get('day'), followers: f.get('followers') === '' ? null : Number(f.get('followers')), views: f.get('views') === '' ? null : Number(f.get('views')) }), 'Gemt');
+  });
+}
+
+// ---------- hændelser ----------
+document.addEventListener('click', async (e) => {
+  const el = e.target.closest('[data-go],[data-post],[data-idea],[data-task],[data-act],[data-target],[data-stats],[data-copy]');
+  if (!el || el.closest('dialog')) return;
+  const d = el.dataset;
+  if (d.go) { S.tab = d.go; location.hash = d.go; window.scrollTo(0, 0); render(); return; }
+  if (d.post) return openPost(Number(d.post));
+  if (d.idea) return openIdea(Number(d.idea));
+  if (d.task) return openTask(Number(d.task));
+  if (d.stats) return openStats(d.stats);
+  if (d.copy) { await navigator.clipboard.writeText(d.copy).catch(() => {}); toast('Kopieret'); return; }
+  if (d.target) {
+    const t = { ...(S.settings.daily_targets || {}) };
+    t[d.target] = Math.max(0, Math.min(20, (Number(t[d.target]) || 0) + Number(d.d)));
+    S.settings = { ...S.settings, daily_targets: t };
+    render();
+    await run(() => api.save('settings', { id: 1, daily_targets: t }));
+    clearTimeout(openStats.t);
+    openStats.t = setTimeout(() => api.log('update_settings', `Dagsmål: ${TARGETS.map((k) => `${PLATFORMS[k].name} ${t[k] || 0}`).join(', ')}`, 'settings', 1), 1500);
+    return;
+  }
+  if (d.act === 'new-idea') return openIdea(null);
+  if (d.act === 'new-post') return openPost(null);
+  if (d.act === 'task') return openTask(null, d.assignee || 'any');
+  if (d.act === 'logout') { await api.signOut(); location.reload(); }
+});
+
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'strategy-form') return;
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const goals = Object.fromEntries(Object.keys(CHANNELS).map((k) => [k, Number(f.get(`goal_${k}`)) || 0]));
+  await run(() => api.save('settings', { id: 1, goals, strategy: f.get('strategy'), style_rules: f.get('style_rules') }), 'Gemt');
+  await api.log('update_settings', 'Opdaterede mål, strategi og stilregler', 'settings', 1);
+});
+
+window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (t && t !== S.tab && VIEWS[t]) { S.tab = t; render(); } });
+
+// Realtime: læg ændringen ind, markér den som ny et øjeblik, og tegn siden igen (ikke mens en dialog er åben)
+function onChange(table, type, row, old) {
+  const key = { posts: 'posts', ideas: 'ideas', tasks: 'tasks', activity: 'activity', channel_stats: 'stats' }[table];
+  if (table === 'settings') { if (row?.id === 1) S.settings = row; }
+  else if (key === 'stats') {
+    const i = S.stats.findIndex((r) => r.platform === row.platform && r.day === row.day);
+    if (i >= 0) S.stats[i] = row; else S.stats.push(row);
+  } else if (key) {
+    const list = S[key];
+    const id = row?.id ?? old?.id;
+    const i = list.findIndex((r) => r.id === id);
+    if (type === 'DELETE') { if (i >= 0) list.splice(i, 1); } else if (i >= 0) list[i] = row; else list.unshift(row);
+    if (type === 'INSERT') {
+      S.fresh.add(`${table}:${id}`);
+      setTimeout(() => { S.fresh.delete(`${table}:${id}`); }, 8000);
+      if (table === 'activity' && row.actor !== 'priess') toast(`${actor(row.actor).name}: ${row.summary}`);
+    }
+  }
+  clearTimeout(onChange.t);
+  onChange.t = setTimeout(() => { if (!document.querySelector('dialog[open]')) render(); }, 150);
+}
+
+// ---------- login og start ----------
+function loginView(err = '') {
+  $('#app').innerHTML = `<main class="center"><div class="glass auth-card">
+    <div class="brand"><img src="assets/icon.svg" alt="" width="40" height="40"><span>ODD<b>BLINK</b></span></div>
+    <h1>Central</h1><form id="login" class="stack">
+    <input name="email" type="email" placeholder="Email" autocomplete="username" required>
+    <input name="password" type="password" placeholder="Adgangskode" autocomplete="current-password" required>
+    ${err ? `<p class="error">${esc(err)}</p>` : ''}<button class="btn primary">Log ind</button></form></div></main>`;
+  $('#login').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try { await api.signIn(f.get('email'), f.get('password')); await start(); } catch (x) { loginView(x.message); }
+  });
+}
+
+function passwordView() {
+  $('#app').innerHTML = `<main class="center"><div class="glass auth-card"><h1>Vælg adgangskode</h1>
+    <form id="pw" class="stack"><input name="pw" type="password" minlength="8" placeholder="Mindst 8 tegn" autocomplete="new-password" required><button class="btn primary">Gem</button></form></div></main>`;
+  $('#pw').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await run(() => api.setPassword(new FormData(e.target).get('pw')), 'Gemt');
+    history.replaceState(null, '', location.pathname);
+    await start();
+  });
+}
+
+async function start() {
+  try {
+    Object.assign(S, await api.loadAll());
+  } catch (e) {
+    $('#app').innerHTML = `<main class="center"><div class="glass auth-card"><h1>Noget gik galt</h1><p class="error">${esc(e.message)}</p></div></main>`;
+    return;
+  }
+  api.subscribe(onChange);
+  render();
+  setInterval(() => { if (!document.querySelector('dialog[open]') && document.visibilityState === 'visible') render(); }, 60000); // "x min. siden"
+}
+
+(async () => {
+  const invite = /type=(invite|recovery)/.test(location.hash);
+  api = await makeBackend();
+  const session = await api.session();
+  $('#splash')?.remove();
+  if (!session) return loginView();
+  if (invite) return passwordView();
+  if (/access_token/.test(location.hash)) history.replaceState(null, '', location.pathname);
+  return start();
+})();

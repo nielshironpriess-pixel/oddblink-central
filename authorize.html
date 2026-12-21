@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="da">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Forbind agent · OddBlink Central</title>
+  <link rel="icon" href="assets/icon.svg">
+  <link rel="stylesheet" href="styles.css?v=1">
+</head>
+<body class="auth-page">
+  <div class="sky" aria-hidden="true"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div></div>
+  <main class="glass auth-card">
+    <div class="brand"><img src="assets/icon.svg" alt="" width="40" height="40"><span>ODD<b>BLINK</b></span></div>
+    <div id="box"><p class="muted">Indlæser…</p></div>
+  </main>
+  <script type="module">
+    import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/+esm';
+    import { SUPABASE_URL, SUPABASE_ANON_KEY } from './js/settings.js';
+
+    const p = new URLSearchParams(location.search);
+    const box = document.getElementById('box');
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true } });
+
+    async function clientName() {
+      const r = await fetch(`/api/oauth?step=client&client_id=${encodeURIComponent(p.get('client_id') || '')}`);
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Ukendt agent');
+      return d.client_name;
+    }
+
+    function showLogin(err = '') {
+      box.innerHTML = `<h1>Log ind</h1><p class="muted">Log ind på OddBlink Central for at give agenten adgang.</p>
+        <form id="f" class="stack"><input name="email" type="email" placeholder="Email" autocomplete="username" required>
+        <input name="password" type="password" placeholder="Adgangskode" autocomplete="current-password" required>
+        ${err ? `<p class="error">${esc(err)}</p>` : ''}<button class="btn primary">Log ind</button></form>`;
+      document.getElementById('f').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const f = new FormData(e.target);
+        const { error } = await sb.auth.signInWithPassword({ email: f.get('email'), password: f.get('password') });
+        if (error) return showLogin(error.message === 'Invalid login credentials' ? 'Forkert email eller adgangskode' : error.message);
+        showConsent();
+      });
+    }
+
+    async function decide(deny) {
+      const token = (await sb.auth.getSession()).data.session?.access_token;
+      const r = await fetch('/api/oauth?step=approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          client_id: p.get('client_id'), redirect_uri: p.get('redirect_uri'), state: p.get('state'),
+          code_challenge: p.get('code_challenge'), code_challenge_method: p.get('code_challenge_method'), deny,
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) { box.innerHTML = `<h1>Det gik ikke</h1><p class="error">${esc(d.error)}</p>`; return; }
+      box.innerHTML = `<h1>${deny ? 'Afvist' : 'Forbundet'}</h1><p class="muted">Du sendes tilbage til agenten…</p>`;
+      location.href = d.redirect;
+    }
+
+    async function showConsent() {
+      let name;
+      try { name = await clientName(); } catch (e) { box.innerHTML = `<h1>Det gik ikke</h1><p class="error">${esc(e.message)}</p>`; return; }
+      const { data } = await sb.auth.getUser();
+      box.innerHTML = `<h1>Giv ${esc(name)} adgang?</h1>
+        <p class="muted">${esc(name)} kan så læse og ændre kladder, idébank, kalender, opgaver og statistik i OddBlink Central.
+        Alt, agenten gør, står i agent-loggen. Agenten kan ikke godkende opslag; det gør du selv.</p>
+        <p class="small muted">Logget ind som ${esc(data.user?.email)}</p>
+        <div class="row"><button class="btn" id="no">Afvis</button><button class="btn primary" id="yes">Giv adgang</button></div>`;
+      document.getElementById('yes').addEventListener('click', () => decide(false));
+      document.getElementById('no').addEventListener('click', () => decide(true));
+    }
+
+    if (!SUPABASE_URL) box.innerHTML = '<h1>Ikke sat op</h1><p class="muted">Indsæt Supabase-oplysningerne i js/settings.js.</p>';
+    else if (!p.get('client_id') || !p.get('redirect_uri') || p.get('response_type') !== 'code') box.innerHTML = '<h1>Ugyldigt link</h1><p class="muted">Start forbindelsen forfra fra Claude eller ChatGPT.</p>';
+    else if ((await sb.auth.getSession()).data.session) showConsent();
+    else showLogin();
+  </script>
+</body>
+</html>

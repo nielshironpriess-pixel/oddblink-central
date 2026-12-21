@@ -1,0 +1,72 @@
+// Fælles hjælpere til serverfunktionerne (filer der starter med _ bliver ikke selv til en adresse på Vercel).
+import { createHash, randomBytes } from 'node:crypto';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../js/settings.js';
+
+const URL_ = process.env.SUPABASE_URL || SUPABASE_URL;
+const ANON = process.env.SUPABASE_ANON_KEY || SUPABASE_ANON_KEY;
+
+export const clip = (s, n) => String(s ?? '').slice(0, n);
+export const sha256 = (s) => createHash('sha256').update(String(s)).digest('base64url');
+export const randomToken = (n = 32) => randomBytes(n).toString('base64url');
+export const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Copenhagen' }); // YYYY-MM-DD
+
+// Den offentlige adresse, fx https://oddblink-central.vercel.app (PUBLIC_URL i Vercel vinder, ellers værtsnavnet)
+export function baseUrl(req) {
+  if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/+$/, '');
+  const host = req.headers['x-forwarded-host'] || req.headers.host;
+  const proto = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0];
+  return `${proto}://${host}`;
+}
+
+export function body(req) {
+  if (req.body && typeof req.body === 'object') return req.body;
+  const s = typeof req.body === 'string' ? req.body : '';
+  if (!s) return {};
+  if (/^\s*[{[]/.test(s)) return JSON.parse(s);
+  return Object.fromEntries(new URLSearchParams(s));
+}
+export const bearer = (req) => String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+
+// Supabase REST med service-nøglen (kun på serveren). Adgangen styres af MCP- og OAuth-koden selv.
+export function db() {
+  const svc = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '');
+  if (!URL_ || !svc) throw new Error('Serveren mangler SUPABASE_URL eller SUPABASE_SERVICE_ROLE_KEY');
+  // Ny "sb_secret_"-nøgle sendes kun som apikey; en gammel service_role-JWT også som Bearer
+  const h = { apikey: svc, ...(svc.startsWith('sb_') ? {} : { Authorization: `Bearer ${svc}` }), 'Content-Type': 'application/json' };
+  const call = async (path, init = {}) => {
+    const r = await fetch(`${URL_}/rest/v1/${path}`, { ...init, headers: { ...h, ...(init.headers || {}) } });
+    if (!r.ok) throw new Error(`Database ${r.status}: ${(await r.text()).slice(0, 300)}`);
+    const t = await r.text();
+    return t ? JSON.parse(t) : null;
+  };
+  return {
+    get: (path) => call(path),
+    async one(path) { return (await call(path))?.[0] || null; },
+    insert: async (table, row) => (await call(table, { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) }))?.[0],
+    upsert: async (table, row, on) => (await call(`${table}?on_conflict=${on}`, { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify(row) })),
+    patch: async (path, row) => (await call(path, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) }))?.[0] || null,
+    del: (path) => call(path, { method: 'DELETE', headers: { Prefer: 'return=minimal' } }),
+  };
+}
+
+// Hvem er logget ind (bruges af godkendelsessiden til OAuth)
+export async function whoAmI(token) {
+  if (!token) return null;
+  const r = await fetch(`${URL_}/auth/v1/user`, { headers: { apikey: ANON, Authorization: `Bearer ${token}` } }).catch(() => null);
+  return r && r.ok ? (await r.json()).id : null;
+}
+
+export function cors(res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, DELETE');
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID');
+  res.setHeader('Access-Control-Expose-Headers', 'WWW-Authenticate, Mcp-Session-Id');
+}
+
+// Navnet på agenten ud fra det navn, klienten registrerede sig med
+export function actorOf(clientName) {
+  const n = String(clientName || '').toLowerCase();
+  if (n.includes('claude') || n.includes('anthropic')) return 'claude';
+  if (n.includes('chatgpt') || n.includes('openai')) return 'chatgpt';
+  return clip(n.replace(/[^a-z0-9 _-]/g, '').trim() || 'agent', 40);
+}
