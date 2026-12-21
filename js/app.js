@@ -323,6 +323,7 @@ function render() {
       <nav><span class="tab-ind" aria-hidden="true"></span>${TABS.map(([k, n, i]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-go="${k}"><i>${i}</i>${n}${k === 'beskeder' && unread ? `<span class="badge">${unread}</span>` : ''}</button>`).join('')}</nav>
       <div class="side-channels"><div class="label">KANALER</div>${Object.entries(CHANNELS).map(([k, n]) => `<button class="side-ch" data-go="statistik"><span class="plat ${{ youtube: 'yt', tiktok: 'tt', instagram: 'ig' }[k]}"><i>${{ youtube: '▶', tiktok: '♪', instagram: '◎' }[k]}</i>${n}</span><small>${num(sideStats[k]?.followers)}</small></button>`).join('')}</div>
       <div class="side-foot">
+        <button class="icon-btn bell ${S.push ? 'on' : ''}" data-act="push" aria-label="Notifikationer" title="${S.push ? 'Notifikationer er slået til' : 'Slå notifikationer til'}"><span>${S.push ? '🔔' : '🔕'}</span></button>
         <button class="icon-btn" data-act="refresh" aria-label="Opdater" title="Opdater"><span>↻</span></button>
         <button class="link small" data-act="logout">Log ud</button>
       </div>
@@ -557,8 +558,38 @@ document.addEventListener('click', async (e) => {
   if (d.act === 'new-post') return openPost(null);
   if (d.act === 'task') return openTask(null, d.assignee || 'any');
   if (d.act === 'refresh') return refresh(el);
+  if (d.act === 'push') return togglePush();
   if (d.act === 'logout') { await api.signOut(); location.reload(); }
 });
+
+// ---------- push-notifikationer ----------
+const pushReady = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(async (reg) => {
+  S.push = !!(pushReady && Notification.permission === 'granted' && await reg.pushManager.getSubscription());
+  if (S.push && $('.bell')) render();
+}).catch(() => {});
+const b64ToBytes = (s) => { const b = atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+async function togglePush() {
+  if (api.mode === 'demo') return toast('Notifikationer virker kun på den rigtige Central');
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (!pushReady) return toast(/iPhone|iPad/.test(navigator.userAgent) && !standalone ? 'På iPhone: tryk Del → Føj til hjemmeskærm, åbn appen derfra og tryk på klokken igen' : 'Denne browser kan ikke vise notifikationer', true);
+  const reg = await navigator.serviceWorker.ready;
+  const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${await api.token()}` };
+  const current = await reg.pushManager.getSubscription();
+  try {
+    if (current && S.push) {
+      await fetch('/api/push', { method: 'DELETE', headers: auth, body: JSON.stringify({ endpoint: current.endpoint }) });
+      await current.unsubscribe();
+      S.push = false; render(); return toast('Notifikationer er slået fra');
+    }
+    if (await Notification.requestPermission() !== 'granted') return toast('Du skal tillade notifikationer for OddBlink i indstillingerne', true);
+    const { publicKey } = await (await fetch('/api/push')).json();
+    const sub = current || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) });
+    const r = await fetch('/api/push', { method: 'POST', headers: auth, body: JSON.stringify({ subscription: sub.toJSON(), device: navigator.userAgent }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Kunne ikke slå notifikationer til');
+    S.push = true; render(); toast('Notifikationer er slået til 🔔');
+  } catch (e) { toast(e.message, true); }
+}
 
 async function sendMessage() {
   const body = S.draft.trim();

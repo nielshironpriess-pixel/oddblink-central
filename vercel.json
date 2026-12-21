@@ -67,6 +67,19 @@
           "value": "DENY"
         }
       ]
+    },
+    {
+      "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        },
+        {
+          "key": "Content-Type",
+          "value": "application/javascript; charset=utf-8"
+        }
+      ]
     }
   ],
   "functions": {
@@ -78,6 +91,9 @@
     },
     "api/chat.js": {
       "maxDuration": 300
+    },
+    "api/push.js": {
+      "maxDuration": 30
     }
   }
 }

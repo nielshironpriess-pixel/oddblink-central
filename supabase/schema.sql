@@ -181,3 +181,22 @@ drop policy if exists "media upload" on storage.objects;
 create policy "media upload" on storage.objects for insert to authenticated with check (bucket_id = 'media');
 drop policy if exists "media read" on storage.objects;
 create policy "media read" on storage.objects for select to authenticated using (bucket_id = 'media');
+
+-- Push-notifikationer: tilmeldte enheder og serverens VAPID-nøgler (kun serveren, via service-nøglen)
+create table if not exists public.push_subscriptions (
+  endpoint text primary key,
+  p256dh text not null,
+  auth text not null,
+  user_id uuid,
+  device text,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.app_secrets (
+  key text primary key,
+  value jsonb not null,
+  created_at timestamptz not null default now()
+);
+alter table public.push_subscriptions enable row level security;
+alter table public.app_secrets enable row level security;
+revoke all on public.push_subscriptions from anon, authenticated;
+revoke all on public.app_secrets from anon, authenticated;

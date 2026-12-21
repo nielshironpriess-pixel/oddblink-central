@@ -1,6 +1,7 @@
 // MCP-server (Streamable HTTP, uden sessioner): Claude og ChatGPT forbinder sig til /mcp med OAuth
 // og får de samme værktøjer til at læse og ændre OddBlink Central. Alt, de ændrer, skrives i agent-loggen.
 import { db, body, bearer, baseUrl, cors, sha256, clip, today, actorOf } from './_lib.js';
+import { notify, postNotice, statsNotices, who } from './_push.js';
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const PLATFORMS = ['youtube_shorts', 'tiktok', 'instagram_feed', 'instagram_reel', 'instagram_story', 'youtube_long'];
@@ -70,9 +71,9 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { assignee: str('Hvem', { enum: ASSIGNEES }), status: str('Status', { enum: TASK_STATUS }), limit: int('Maks antal') } } },
   { name: 'create_task', title: 'Opret opgave', description: 'Giv en opgave til den anden agent eller til priess (fx "godkend disse 3 kladder").',
     inputSchema: { type: 'object', properties: { title: str('Kort titel'), details: str('Hvad skal gøres'), assignee: str('Hvem', { enum: ASSIGNEES }) }, required: ['title', 'assignee'] } },
-  { name: 'update_task', title: 'Opdatér opgave', description: 'Tag en opgave (in_progress), meld den færdig (done, med result) eller blokeret.',
+  { name: 'update_task', title: 'Opdatér opgave', description: 'Tag en opgave (in_progress), meld den færdig (done, med result) eller blokeret (blocked, med result: hvad gik galt). Blokeret sender en notifikation til priess.',
     inputSchema: { type: 'object', properties: { id: int('Opgavens id'), status: str('Status', { enum: TASK_STATUS }), result: str('Hvad blev gjort / hvad mangler') }, required: ['id'] } },
-  { name: 'log_activity', title: 'Skriv i agent-loggen', description: 'Skriv en kort linje i agent-loggen om noget, du har gjort uden for Centralen (fx "uploadede Pepsi-videoen til YouTube").',
+  { name: 'log_activity', title: 'Skriv i agent-loggen', description: 'Skriv en kort linje i agent-loggen om noget, du har gjort uden for Centralen (fx "uploadede Pepsi-videoen til YouTube"). Gik noget galt (upload fejlede, planlagt opgave kunne ikke køre osv.), så brug action "fejl": så får priess en notifikation på telefonen.',
     inputSchema: { type: 'object', properties: { summary: str('Hvad blev gjort'), action: str('Kort handlingsnavn, fx research, upload, review') }, required: ['summary'] } },
   { name: 'update_settings', title: 'Opdatér strategi og dagsmål', description: 'Ret dagsmål, strategi eller stilregler. Brug kun, når priess har bedt om det.',
     inputSchema: { type: 'object', properties: { daily_targets: { type: 'object', description: '{"youtube_shorts":4,"tiktok":4,"instagram_feed":4,"youtube_long":0}' }, goals: { type: 'object', description: '{"youtube":1000,"tiktok":1000,"instagram":1000}' }, strategy: str('Strategien'), style_rules: str('Stilreglerne') } } },
@@ -167,15 +168,18 @@ export const HANDLERS = {
     if (row.status === 'approved') row.status = 'review';
     const p = await q.insert('posts', { ...row, created_by: actor, updated_by: actor });
     await log(q, actor, 'create_post', `Oprettede ${p.platform}-opslag "${p.title}" (${p.status})`, 'post', p.id);
+    const n = postNotice(p, null, actor); if (n) await notify(q, n);
     return p;
   },
 
   async update_post(q, a, actor) {
     const row = pick(a, POST_FIELDS);
     if (row.status === 'approved') throw new Error('Kun priess kan godkende et opslag. Sæt det til review i stedet.');
+    const before = row.status ? (await q.one(`posts?id=eq.${Math.trunc(a.id)}&select=status`))?.status : undefined;
     const p = await q.patch(`posts?id=eq.${Math.trunc(a.id)}`, { ...row, updated_by: actor, updated_at: new Date().toISOString() });
     if (!p) throw new Error('Opslaget findes ikke');
     await log(q, actor, 'update_post', `Opdaterede "${p.title}": ${Object.keys(row).join(', ')}${row.status ? ` → ${row.status}` : ''}`, 'post', p.id);
+    if (row.status) { const n = postNotice(p, before, actor); if (n) await notify(q, n); }
     return p;
   },
 
@@ -210,7 +214,13 @@ export const HANDLERS = {
       if (e.views != null) r.views = Math.trunc(e.views);
       return r;
     });
+    const prevMax = {};
+    await Promise.all([...new Set(rows.filter((r) => r.followers != null).map((r) => r.platform))].map(async (pl) => {
+      prevMax[pl] = (await q.one(`channel_stats?platform=eq.${pl}&followers=not.is.null&order=followers.desc&limit=1&select=followers`))?.followers ?? 0;
+    }));
     const out = await q.upsert('channel_stats', rows, 'platform,day');
+    const goals = (await q.one('settings?id=eq.1&select=goals').catch(() => null))?.goals || {};
+    for (const n of statsNotices(rows, prevMax, goals)) await notify(q, n);
     await log(q, actor, 'record_stats', rows.map((r) => `${r.platform}: ${r.followers ?? '–'} følgere, ${r.views ?? '–'} visninger`).join(' · '), 'stats', null);
     return out;
   },
@@ -235,11 +245,13 @@ export const HANDLERS = {
     const t = await q.patch(`tasks?id=eq.${Math.trunc(a.id)}`, row);
     if (!t) throw new Error('Opgaven findes ikke');
     await log(q, actor, 'update_task', `Opgave "${t.title}" → ${t.status}${a.result ? `: ${clip(a.result, 200)}` : ''}`, 'task', t.id);
+    if (row.status === 'blocked') await notify(q, { title: `⚠️ ${who(actor)} sidder fast`, body: `"${t.title}"${a.result ? `: ${clip(a.result, 200)}` : ''}`, url: '/#agenter', tag: `task-${t.id}` });
     return t;
   },
 
   async log_activity(q, a, actor) {
     await log(q, actor, a.action || 'note', a.summary);
+    if (/fejl|error|fail|problem|galt/i.test(String(a.action || ''))) await notify(q, { title: `⚠️ Noget gik galt (${who(actor)})`, body: clip(a.summary, 250), url: '/#agenter' });
     return { ok: true };
   },
 
@@ -257,6 +269,7 @@ export const HANDLERS = {
     const text = clip(String(a.body || '').trim(), 8000);
     if (!text) throw new Error('Beskeden er tom');
     const m = await q.insert('messages', { sender: actor, recipient: to, body: text, reply_to: a.reply_to ? Math.trunc(a.reply_to) : null, read_by: [actor] });
+    if (to === 'priess') await notify(q, { title: `💬 ${who(actor)}`, body: clip(text, 250), url: '/#beskeder', tag: `msg-${actor}` });
     return { id: m.id, sent: true };
   },
 
