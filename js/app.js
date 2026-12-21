@@ -562,6 +562,7 @@ function mediaBlock(p) {
     : '<div class="media-empty"><b>Ingen video endnu</b><span class="muted small">Upload filen her, eller bed agenten lægge et link i opslaget.</span></div>';
   return `<div class="media ${playable ? '' : 'none'}" data-media="${p.id}">
     ${playable ? mediaEmbed(p.media_url) : empty}
+    ${!playable && (p.script || '').trim() ? `<button type="button" class="btn small primary" data-act="fabrik" data-id="${p.id}">${/#fabrik/.test(p.notes || '') ? 'I kø hos videofabrikken' : `${ic('play')} Lav video i fabrikken`}</button>` : ''}
     <label class="btn small upload">${playable ? 'Skift video' : `${ic('upload')} Upload video`}<input type="file" accept="video/*,image/*" hidden data-upload="${p.id}"></label>
   </div>`;
 }
@@ -686,6 +687,17 @@ function openRound() {
   d.classList.add('round');
 }
 
+// Videofabrikken (GitHub) laver videoen ud fra manuskript og kilder; den kigger efter "#fabrik" hver halve time
+async function orderFactory(id, el) {
+  const p = S.posts.find((x) => x.id === id);
+  if (!p || /#fabrik/.test(p.notes || '')) return;
+  const same = S.posts.filter((x) => x.title === p.title && !x.media_url && ['draft', 'review'].includes(x.status));
+  for (const x of same) await run(() => api.save('posts', { id: x.id, status: 'draft', notes: `${(x.notes || '').trim()}\n#fabrik`.trim() }));
+  await api.log('fabrik', `Bestilte video i videofabrikken: "${p.title}" (${same.length} platforme)`, 'post', p.id);
+  if (el) el.textContent = 'I kø hos videofabrikken';
+  toast('Bestilt · videoen er klar om ca. 30-45 min.');
+}
+
 function openIdea(id) {
   const i = id ? S.ideas.find((x) => x.id === id) : { status: 'new', people: [], sources: [] };
   if (!i) return;
@@ -763,6 +775,7 @@ document.addEventListener('click', async (e) => {
   if (d.act === 'new-idea') return openIdea(null);
   if (d.act === 'note') return openNote();
   if (d.act === 'round') return openRound();
+  if (d.act === 'fabrik') return orderFactory(Number(d.id), el);
   if (d.act === 'new-post') return openPost(null);
   if (d.act === 'task') return openTask(null, d.assignee || 'any');
   if (d.act === 'refresh') return refresh(el);

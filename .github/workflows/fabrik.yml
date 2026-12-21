@@ -1,0 +1,35 @@
+name: Videofabrik
+# Laver videoer til kladder med "#fabrik" i noterne og lægger dem i Centralen til godkendelse.
+on:
+  schedule:
+    - cron: '7,37 6-22 * * *'   # hver halve time i dagtimerne (UTC)
+  workflow_dispatch:
+    inputs:
+      post_id:
+        description: 'Opslag-id (tom = alle i køen)'
+        required: false
+concurrency: { group: fabrik, cancel-in-progress: false }
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip, cache-dependency-path: factory/requirements.txt }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            factory/models
+            ~/.u2net
+            ~/.rembg
+          key: fabrik-models-v1
+      - name: Forbered
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg espeak-ng >/dev/null
+          pip install -q -r factory/requirements.txt
+          bash factory/models.sh
+      - name: Lav videoer
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python factory/render.py ${{ github.event.inputs.post_id && format('--post {0}', github.event.inputs.post_id) || '' }} --out /tmp/out.mp4
