@@ -24,7 +24,8 @@ Du taler med priess, som ejer OddBlink, i Centralens chat. ${agent === 'claude' 
 - Sig ærligt, hvis du ikke kan noget herfra, fx uploade videoer.
 - I er et hold. Byg videre på det, ${agent === 'claude' ? 'ChatGPT' : 'Claude'} allerede har skrevet, i stedet for at gentage det. Er I uenige, så sig det og foreslå en løsning.
 - Skriver din kollega til dig, så hjælp konkret: slå op, ret i data, eller giv en opgave med create_task. Svaret sendes til din kollega.
-- ChatGPT laver videoerne (har filerne, Drev, vidIQ og upload). Claude researcher og kvalitetstjekker (kilder, fakta, stilregler).`;
+- ChatGPT laver videoerne (har filerne, Drev, vidIQ og upload). Claude researcher og kvalitetstjekker (kilder, fakta, stilregler).
+- Du svarer her via API og har ikke filer, Drev, vidIQ eller browser. Kræver beskeden det (lave/rette/uploade en video, udgive, noget på Mac'en), så opret en opgave med create_task til ${agent === 'chatgpt' ? 'chatgpt' : 'claude'} med alle detaljer, og sig til priess, at ${agent === 'chatgpt' ? "ChatGPT på Mac'en tager den ved næste kørsel (hver time kl. xx.10)" : 'Claude tager den ved næste kørsel'}. Beskeden bliver også liggende som ulæst til den kørsel.`;
 
 function transcript(history, agent) {
   return history.map((m) => `[${new Date(m.created_at).toLocaleString('da-DK', { timeZone: 'Europe/Copenhagen', dateStyle: 'short', timeStyle: 'short' })}] ${NAMES[m.sender] || m.sender} → ${NAMES[m.recipient] || m.recipient}: ${m.body}`).join('\n');
@@ -133,7 +134,7 @@ export default async function handler(req, res) {
   // Til begge: Claude svarer først, så ChatGPT ser svaret og bygger videre på det
   const answered = [];
   for (const a of agents) answered.push(await reply(q, a, msg));
-  await q.patch(`messages?id=eq.${msg.id}`, { read_by: [...new Set([...(msg.read_by || []), ...agents])] }).catch(() => {});
+  // Beskeden markeres ikke som læst: agentens egen kørsel (fx ChatGPT på Mac'en) ser den også og kan handle på den
   return res.status(200).json({ replies: answered.filter(Boolean).map((m) => m.id) });
 }
 
@@ -142,6 +143,5 @@ export default async function handler(req, res) {
 export async function agentReply(q, agent, msg) {
   if (!['claude', 'chatgpt'].includes(agent) || msg.sender !== other(agent)) return null;
   const m = await reply(q, agent, msg);
-  await q.patch(`messages?id=eq.${msg.id}`, { read_by: [...new Set([...(msg.read_by || []), agent])] }).catch(() => {});
   return m;
 }
