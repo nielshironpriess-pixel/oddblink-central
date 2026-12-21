@@ -5,6 +5,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { db, body, bearer, cors, clip, whoAmI } from './_lib.js';
 import { TOOLS, HANDLERS } from './mcp.js';
+import { notify } from './_push.js';
 
 const CLAUDE_MODEL = process.env.CLAUDE_CHAT_MODEL || 'claude-opus-5-5';
 const OPENAI_MODEL = process.env.OPENAI_CHAT_MODEL || 'gpt-6.3-astra';
@@ -20,7 +21,10 @@ Du taler med priess, som ejer OddBlink, i Centralens chat. ${agent === 'claude' 
 - Svar på dansk, kort og direkte, som en kollega i en chat. Ingen overskrifter, højst en kort liste.
 - Brug værktøjerne, når svaret afhænger af Centralens data, eller når priess beder dig gøre noget (kladder, idéer, opgaver, tal). Start med get_briefing, hvis du mangler overblik.
 - Godkend eller udgiv aldrig selv. Færdige kladder sættes til review, så godkender priess dem.
-- Sig ærligt, hvis du ikke kan noget herfra, fx uploade videoer.`;
+- Sig ærligt, hvis du ikke kan noget herfra, fx uploade videoer.
+- I er et hold. Byg videre på det, ${agent === 'claude' ? 'ChatGPT' : 'Claude'} allerede har skrevet, i stedet for at gentage det. Er I uenige, så sig det og foreslå en løsning.
+- Skriver din kollega til dig, så hjælp konkret: slå op, ret i data, eller giv en opgave med create_task. Svaret sendes til din kollega.
+- ChatGPT laver videoerne (har filerne, Drev, vidIQ og upload). Claude researcher og kvalitetstjekker (kilder, fakta, stilregler).`;
 
 function transcript(history, agent) {
   return history.map((m) => `[${new Date(m.created_at).toLocaleString('da-DK', { timeZone: 'Europe/Copenhagen', dateStyle: 'short', timeStyle: 'short' })}] ${NAMES[m.sender] || m.sender} → ${NAMES[m.recipient] || m.recipient}: ${m.body}`).join('\n');
@@ -85,14 +89,24 @@ async function askChatGPT(q, prompt) {
 const ASK = { claude: askClaude, chatgpt: askChatGPT };
 const KEY = { claude: 'ANTHROPIC_API_KEY', chatgpt: 'OPENAI_API_KEY' };
 
+const other = (a) => (a === 'claude' ? 'chatgpt' : 'claude');
+
 async function reply(q, agent, msg) {
-  const say = (text) => q.insert('messages', { sender: agent, recipient: 'priess', body: clip(text || '…', 8000), reply_to: msg.id, read_by: [agent] });
+  // Svaret går til den, der skrev: priess eller den anden agent
+  const to = msg.sender === 'priess' ? 'priess' : msg.sender;
+  const say = async (text) => {
+    const m = await q.insert('messages', { sender: agent, recipient: to, body: clip(text || '…', 8000), reply_to: msg.id, read_by: [agent] });
+    if (to !== 'priess') await notify(q, { title: `🤝 ${NAMES[agent]} → ${NAMES[to]}`, body: clip(text, 200), url: '/#beskeder', tag: `team-${agent}` }).catch(() => {});
+    return m;
+  };
   if (!process.env[KEY[agent]]) return say(`Jeg kan ikke svare live endnu: ${KEY[agent]} mangler i Vercel. Jeg læser beskeden ved min næste kørsel.`);
   const since = new Date(Date.now() - 864e5).toISOString();
   const used = await q.get(`messages?sender=eq.${agent}&created_at=gte.${since}&select=id`);
   if ((used || []).length >= DAILY_LIMIT) return say(`Jeg har nået dagens loft på ${DAILY_LIMIT} svar. Jeg er tilbage i morgen.`);
-  const history = ((await q.get(`messages?or=(recipient.in.(${agent},both),sender.eq.${agent})&id=lt.${msg.id}&order=created_at.desc&limit=20&select=sender,recipient,body,created_at`)) || []).reverse();
-  const prompt = `${history.length ? `Samtalen indtil nu:\n${transcript(history, agent)}\n\n` : ''}Ny besked fra priess til ${NAMES[msg.recipient]}:\n${msg.body}`;
+  // Hele holdets samtale (priess, Claude og ChatGPT), så I kan bygge videre på hinanden
+  const history = ((await q.get(`messages?id=lt.${msg.id}&order=created_at.desc&limit=24&select=sender,recipient,body,created_at`)) || []).reverse();
+  const from = msg.sender === 'priess' ? `priess til ${NAMES[msg.recipient]}` : `${NAMES[msg.sender]} (din kollega) til dig`;
+  const prompt = `${history.length ? `Samtalen indtil nu:\n${transcript(history, agent)}\n\n` : ''}Ny besked fra ${from}:\n${msg.body}`;
   try {
     const text = await ASK[agent](q, prompt);
     return say(text || 'Det har jeg ikke noget svar på.');
@@ -116,7 +130,18 @@ export default async function handler(req, res) {
   } catch (e) { console.error('chat', e); return res.status(500).json({ error: 'server_error' }); }
   if (!msg || msg.sender !== 'priess') return res.status(404).json({ error: 'Beskeden findes ikke' });
   const agents = msg.recipient === 'both' ? ['claude', 'chatgpt'] : ['claude', 'chatgpt'].filter((a) => a === msg.recipient);
-  const answered = await Promise.all(agents.map((a) => reply(q, a, msg)));
+  // Til begge: Claude svarer først, så ChatGPT ser svaret og bygger videre på det
+  const answered = [];
+  for (const a of agents) answered.push(await reply(q, a, msg));
   await q.patch(`messages?id=eq.${msg.id}`, { read_by: [...new Set([...(msg.read_by || []), ...agents])] }).catch(() => {});
   return res.status(200).json({ replies: answered.filter(Boolean).map((m) => m.id) });
+}
+
+// Bruges af send_message i MCP: når den ene agent skriver til den anden, svarer den anden live.
+// Kun beskeder fra en rigtig agent-kørsel udløser et svar, så de to ikke svarer hinanden i ring.
+export async function agentReply(q, agent, msg) {
+  if (!['claude', 'chatgpt'].includes(agent) || msg.sender !== other(agent)) return null;
+  const m = await reply(q, agent, msg);
+  await q.patch(`messages?id=eq.${msg.id}`, { read_by: [...new Set([...(msg.read_by || []), agent])] }).catch(() => {});
+  return m;
 }

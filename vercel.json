@@ -84,7 +84,7 @@
   ],
   "functions": {
     "api/mcp.js": {
-      "maxDuration": 60
+      "maxDuration": 300
     },
     "api/oauth.js": {
       "maxDuration": 30

@@ -303,7 +303,7 @@ function viewBeskeder() {
     const readers = (m.read_by || []).filter((r) => r !== m.sender).map((r) => actor(r).name);
     return `<div class="msg ${mine ? 'mine' : a.cls} ${S.fresh.has(`messages:${m.id}`) ? 'pop' : ''}">
       ${mine ? '' : `<span class="avatar ${a.cls}">${a.icon}</span>`}
-      <div class="bubble"><div class="msg-meta">${mine ? `til ${esc(TO_NAMES[m.recipient] || m.recipient)}` : `${esc(a.name)}`} · ${esc(time(m.created_at))}${dayKey(m.created_at) !== todayKey() ? ` · ${esc(dateShort(m.created_at))}` : ''}</div>
+      <div class="bubble"><div class="msg-meta">${mine ? `til ${esc(TO_NAMES[m.recipient] || m.recipient)}` : `${esc(a.name)}${m.recipient !== 'priess' && m.recipient !== 'both' ? ` → ${esc(TO_NAMES[m.recipient] || m.recipient)}` : ''}`} · ${esc(time(m.created_at))}${dayKey(m.created_at) !== todayKey() ? ` · ${esc(dateShort(m.created_at))}` : ''}</div>
       <div class="msg-body">${fmt(m.body)}</div>
       ${mine ? `<div class="msg-read">${readers.length ? `${ic('check')} Læst af ${esc(readers.join(' og '))}` : 'Venter på at blive læst'}</div>` : ''}</div></div>`;
   };

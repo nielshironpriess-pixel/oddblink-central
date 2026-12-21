@@ -1,5 +1,6 @@
 // MCP-server (Streamable HTTP, uden sessioner): Claude og ChatGPT forbinder sig til /mcp med OAuth
 // og får de samme værktøjer til at læse og ændre OddBlink Central. Alt, de ændrer, skrives i agent-loggen.
+import { waitUntil } from '@vercel/functions';
 import { db, body, bearer, baseUrl, cors, sha256, clip, today, actorOf, signedUpload, randomToken } from './_lib.js';
 import { notify, postNotice, statsNotices, who } from './_push.js';
 
@@ -57,7 +58,7 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { id: int('Opslagets id') }, required: ['id'] } },
   { name: 'create_post', title: 'Opret opslag', description: 'Opret en kladde eller et planlagt opslag.',
     inputSchema: { type: 'object', properties: POST_FIELDS, required: ['platform', 'title'] } },
-  { name: 'update_post', title: 'Opdatér opslag', description: 'Ret et opslag: manuskript, status, tidspunkt, link eller tal. Kun de felter, du sender, ændres. Sæt aldrig status til approved; det gør priess selv.',
+  { name: 'update_post', title: 'Opdatér opslag', description: 'Ret et opslag: manuskript, status, tidspunkt, link eller tal. Kun de felter, du sender, ændres. Sæt aldrig status til approved; det gør priess selv. Status scheduled kræver, at priess har godkendt opslaget, og at videoen/billedet ligger i Centralen.',
     inputSchema: { type: 'object', properties: { id: int('Opslagets id'), ...POST_FIELDS }, required: ['id'] } },
   { name: 'list_ideas', title: 'Se idébanken', readOnly: true, description: 'List idéer i idébanken.',
     inputSchema: { type: 'object', properties: { status: str('Status', { enum: IDEA_STATUS }), search: str('Søg i titel'), limit: int('Maks antal (standard 30)') } } },
@@ -82,7 +83,7 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { include_read: { type: 'boolean', description: 'Tag også læste beskeder med (seneste samtale)' }, limit: int('Maks antal (standard 30)') } } },
   { name: 'get_upload_link', title: 'Få et upload-link til en video', description: 'Lav et link, du kan uploade den færdige video (mp4/mov) til, så priess kan se den direkte i opslaget i Centralen og godkende den. Upload filen med HTTP PUT til upload_url (fx: curl -X PUT -H "Content-Type: video/mp4" --data-binary @video.mp4 "<upload_url>"). Når post_id er givet, sættes media_url på opslaget til public_url med det samme. Kan du ikke uploade selv, så læg i stedet et offentligt link (fx Google Drive, delt med "alle med linket") i media_url med update_post.',
     inputSchema: { type: 'object', properties: { post_id: int('Opslaget, videoen hører til'), filename: str('Filnavn, fx airbnb-short.mp4') }, required: ['filename'] } },
-  { name: 'send_message', title: 'Send besked', description: 'Skriv til priess i Centralens beskeder (eller til den anden agent). Brug reply_to med id på den besked, du svarer på.',
+  { name: 'send_message', title: 'Send besked', description: 'Skriv til priess i Centralens beskeder, eller til den anden agent. Skriver du til den anden agent, svarer den live inden for et par minutter (med adgang til de samme data), så I kan løse problemer sammen: spørg, giv besked om hvad du har gjort, eller bed om hjælp. Hent svaret med list_messages. Brug reply_to med id på den besked, du svarer på.',
     inputSchema: { type: 'object', properties: { body: str('Beskeden'), to: str('Modtager (standard priess)', { enum: ['priess', 'claude', 'chatgpt'] }), reply_to: int('Id på beskeden, du svarer på') }, required: ['body'] } },
 ];
 
@@ -138,6 +139,13 @@ function checkMedia(row) {
   }
 }
 
+// Intet går ud, uden at priess har set det: "scheduled" kræver godkendelse og en video/et billede
+function checkSchedule(row, before) {
+  if (row.status !== 'scheduled' || before?.status === 'scheduled') return;
+  if (before?.status !== 'approved') throw new Error('Et opslag kan kun planlægges, når priess har godkendt det. Sæt det til review, så priess kan se det i Centralen og godkende det.');
+  if (!(row.media_url ?? before?.media_url)) throw new Error('Opslaget har ingen video eller billede i Centralen. Upload den med get_upload_link, før det planlægges.');
+}
+
 // ---------- værktøjerne ----------
 export const HANDLERS = {
   async get_briefing(q, a, actor) {
@@ -175,6 +183,7 @@ export const HANDLERS = {
   async create_post(q, a, actor) {
     const row = pick(a, POST_FIELDS);
     if (row.status === 'approved') row.status = 'review';
+    if (row.status === 'scheduled') row.status = 'review';
     checkMedia(row);
     const p = await q.insert('posts', { ...row, created_by: actor, updated_by: actor });
     await log(q, actor, 'create_post', `Oprettede ${p.platform}-opslag "${p.title}" (${p.status})`, 'post', p.id);
@@ -186,7 +195,9 @@ export const HANDLERS = {
     const row = pick(a, POST_FIELDS);
     if (row.status === 'approved') throw new Error('Kun priess kan godkende et opslag. Sæt det til review i stedet.');
     checkMedia(row);
-    const before = row.status ? (await q.one(`posts?id=eq.${Math.trunc(a.id)}&select=status`))?.status : undefined;
+    const prev = row.status ? await q.one(`posts?id=eq.${Math.trunc(a.id)}&select=status,media_url`) : undefined;
+    checkSchedule(row, prev);
+    const before = prev?.status;
     const p = await q.patch(`posts?id=eq.${Math.trunc(a.id)}`, { ...row, updated_by: actor, updated_at: new Date().toISOString() });
     if (!p) throw new Error('Opslaget findes ikke');
     await log(q, actor, 'update_post', `Opdaterede "${p.title}": ${Object.keys(row).join(', ')}${row.status ? ` → ${row.status}` : ''}`, 'post', p.id);
@@ -292,8 +303,12 @@ export const HANDLERS = {
     const text = clip(String(a.body || '').trim(), 8000);
     if (!text) throw new Error('Beskeden er tom');
     const m = await q.insert('messages', { sender: actor, recipient: to, body: text, reply_to: a.reply_to ? Math.trunc(a.reply_to) : null, read_by: [actor] });
-    if (to === 'priess') await notify(q, { title: `💬 ${who(actor)}`, body: clip(text, 250), url: '/#beskeder', tag: `msg-${actor}` });
-    return { id: m.id, sent: true };
+    if (to === 'priess') { await notify(q, { title: `💬 ${who(actor)}`, body: clip(text, 250), url: '/#beskeder', tag: `msg-${actor}` }); return { id: m.id, sent: true }; }
+    // Til den anden agent: den svarer med det samme (live, via API), så I kan løse ting sammen
+    const { agentReply } = await import('./chat.js');
+    const job = agentReply(q, to, m).catch((e) => console.error('agent-svar', e));
+    waitUntil(job);
+    return { id: m.id, sent: true, note: `${who(to)} svarer live om ca. ½–2 min. Hent svaret med list_messages (det er stilet til dig).` };
   },
 
   async update_settings(q, a, actor) {
