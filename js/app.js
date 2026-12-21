@@ -42,6 +42,14 @@ const TABS = [
   ['overblik', 'Overblik', ic('home')], ['kalender', 'Kalender', ic('calendar')], ['kladder', 'Kladder', ic('drafts')], ['ideer', 'Idébank', ic('idea')],
   ['statistik', 'Statistik', ic('chart')], ['strategi', 'Mål & strategi', ic('target')], ['agenter', 'Agenter', ic('zap')], ['beskeder', 'Beskeder', ic('message')],
 ];
+// Telefonen ruller inde i <main> (som en app), computeren ruller hele siden
+const phone = () => matchMedia('(max-width: 900px)').matches;
+const scroller = () => (phone() && $('main')) || document.scrollingElement;
+// Lidt formatering i beskeder: **fed**, links og [tekst](link)
+const fmt = (t) => esc(t)
+  .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+  .replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+  .replace(/(^|[\s(])(https:\/\/[^\s<)]+)/g, (m0, pre, u) => `${pre}<a href="${u}" target="_blank" rel="noopener">${u.replace(/^https:\/\/(www\.)?/, '').slice(0, 40)}${u.length > 48 ? '…' : ''}</a>`);
 // Telefon/tablet: åbn ikke tastaturet af sig selv
 const touch = () => matchMedia('(pointer: coarse)').matches;
 // På telefonen ligger disse under "Mere", så menuen i bunden har fem faste knapper
@@ -281,7 +289,7 @@ function viewBeskeder() {
     return `<div class="msg ${mine ? 'mine' : a.cls} ${S.fresh.has(`messages:${m.id}`) ? 'pop' : ''}">
       ${mine ? '' : `<span class="avatar ${a.cls}">${a.icon}</span>`}
       <div class="bubble"><div class="msg-meta">${mine ? `til ${esc(TO_NAMES[m.recipient] || m.recipient)}` : `${esc(a.name)}`} · ${esc(time(m.created_at))}${dayKey(m.created_at) !== todayKey() ? ` · ${esc(dateShort(m.created_at))}` : ''}</div>
-      <div class="msg-body">${esc(m.body)}</div>
+      <div class="msg-body">${fmt(m.body)}</div>
       ${mine ? `<div class="msg-read">${readers.length ? `${ic('check')} Læst af ${esc(readers.join(' og '))}` : 'Venter på at blive læst'}</div>` : ''}</div></div>`;
   };
   return `${header('Beskeder')}
@@ -313,11 +321,14 @@ const VIEWS = { overblik: viewOverblik, kalender: viewKalender, kladder: viewKla
 
 function render() {
   if (!VIEWS[S.tab]) S.tab = 'overblik';
-  const scroll = window.scrollY;
+  const sameTab = S.shownTab === S.tab;
+  const scroll = sameTab ? scroller().scrollTop : 0;
   const draftEl = $('#draft');
   const focused = draftEl && document.activeElement === draftEl;
   const caret = focused ? [draftEl.selectionStart, draftEl.selectionEnd] : null;
-  const threadAtBottom = (() => { const t = $('#thread'); return !t || t.scrollHeight - t.scrollTop - t.clientHeight < 60; })();
+  const oldThread = sameTab ? $('#thread') : null;
+  const threadAtBottom = !oldThread || oldThread.scrollHeight - oldThread.scrollTop - oldThread.clientHeight < 80;
+  const threadTop = oldThread?.scrollTop || 0;
   const prevInd = $('.tab-ind')?.getBoundingClientRect();
   const navPrev = $('.topbar nav')?.getBoundingClientRect();
   const navScroll = $('.topbar nav')?.scrollLeft || 0;
@@ -333,9 +344,10 @@ function render() {
         <button class="link small" data-act="logout">Log ud</button>
       </div>
     </header>
-    <main class="${S.enter ? 'enter' : ''}">${VIEWS[S.tab]()}</main>`;
+    <main class="${S.enter ? 'enter' : ''} ${S.tab === 'beskeder' ? 'chat-page' : ''}">${VIEWS[S.tab]()}</main>`;
   S.enter = false;
-  window.scrollTo(0, scroll);
+  S.shownTab = S.tab;
+  scroller().scrollTop = scroll;
   const nav = $('.topbar nav');
   if (nav) nav.scrollLeft = navScroll; // menuen i bunden (telefon) springer ikke tilbage
   placeIndicator(prevInd, navPrev);
@@ -345,7 +357,9 @@ function render() {
     autoGrow(d);
     if (focused) { d.focus(); d.setSelectionRange(...caret); }
     const t = $('#thread');
-    if (t && threadAtBottom) t.scrollTop = t.scrollHeight;
+    // bliv hvor du var i samtalen; er du nederst (eller har lige sendt), så følg med ned
+    if (t) t.scrollTop = threadAtBottom || S.stickBottom ? t.scrollHeight : threadTop;
+    S.stickBottom = false;
   }
   if (S.tab === 'beskeder') markRead();
 }
@@ -569,7 +583,7 @@ document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-go],[data-post],[data-idea],[data-task],[data-act],[data-target],[data-stats],[data-copy],[data-to]');
   if (!el || el.closest('dialog')) return;
   const d = el.dataset;
-  if (d.go) { if (d.go !== S.tab) S.enter = true; S.tab = d.go; location.hash = d.go; window.scrollTo(0, 0); render(); if (d.go === 'beskeder' && !touch()) $('#draft')?.focus(); return; }
+  if (d.go) { if (d.go !== S.tab) S.enter = true; S.tab = d.go; location.hash = d.go; render(); if (d.go === 'beskeder' && !touch()) $('#draft')?.focus(); return; }
   if (d.to) { S.to = d.to; render(); if (!touch()) $('#draft')?.focus(); return; }
   if (d.post) return openPost(Number(d.post));
   if (d.idea) return openIdea(Number(d.idea));
@@ -598,6 +612,7 @@ document.addEventListener('click', async (e) => {
 // "Mere"-arket på telefonen: de sider, der ikke er plads til i bunden
 function openMore() {
   const d = modal(`<h2>Mere</h2><div class="more-grid">${TABS.filter(([k]) => MORE.includes(k)).map(([k, n, i]) => `<button type="button" class="more-item ${S.tab === k ? 'on' : ''}" data-go="${k}"><i>${i}</i>${n}</button>`).join('')}</div>
+    <div class="more-links"><a class="btn project claude" href="${PROJECT_LINKS.claude}" target="_blank" rel="noopener">${ic('claude')} oddblink i Claude</a><a class="btn project chatgpt" href="${PROJECT_LINKS.chatgpt}" target="_blank" rel="noopener">${ic('chatgpt')} oddblink i ChatGPT</a></div>
     <div class="more-foot"><span class="muted small">OddBlink Central</span><button type="button" class="btn small" data-logout>Log ud</button></div>`, () => {});
   d.querySelector('[data-logout]').addEventListener('click', async () => { await api.signOut(); location.reload(); });
   d.classList.add('more-sheet');
@@ -606,7 +621,7 @@ function openMore() {
     if (!b) return;
     d.close();
     if (b.dataset.go !== S.tab) S.enter = true;
-    S.tab = b.dataset.go; location.hash = b.dataset.go; window.scrollTo(0, 0); render();
+    S.tab = b.dataset.go; location.hash = b.dataset.go; render();
   });
 }
 
@@ -642,6 +657,7 @@ async function togglePush() {
 async function sendMessage() {
   const body = S.draft.trim();
   if (!body) return;
+  S.stickBottom = true;
   const btn = $('#composer .send');
   btn?.classList.add('sending');
   try {
@@ -797,3 +813,17 @@ document.addEventListener('pointerleave', () => { if (litEl) { litEl.classList.r
 // Som en app på telefonen: ingen knib-zoom (iOS Safari ignorerer user-scalable=no)
 for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
 document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+
+// Telefon: appen fylder præcis den synlige skærm, også når tastaturet er oppe (ingen hop eller glid)
+if (window.visualViewport) {
+  const fit = () => {
+    const vv = window.visualViewport;
+    document.documentElement.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+    document.body.classList.toggle('kb', window.innerHeight - vv.height > 140);
+    if (phone()) window.scrollTo(0, 0);
+    const t = $('#thread'); if (t && document.activeElement?.id === 'draft') t.scrollTop = t.scrollHeight;
+  };
+  visualViewport.addEventListener('resize', fit);
+  visualViewport.addEventListener('scroll', () => { if (phone()) window.scrollTo(0, 0); });
+  fit();
+}

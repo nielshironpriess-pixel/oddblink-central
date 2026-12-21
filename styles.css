@@ -494,3 +494,32 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 /* luk-knappen ligger oven på arket, så indholdet ikke bliver skubbet skævt */
 .sheet-x { position: absolute; top: 16px; right: 16px; float: none; margin: 0; }
 dialog.modal .modal-head, dialog.modal form > h2:first-child { padding-right: 48px; }
+
+/* ---------- telefon: en fast app-skal. Top og menu står stille, kun indholdet ruller ---------- */
+.more-links { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.more-links .btn.project { margin: 0; display: inline-flex; justify-content: center; align-items: center; gap: 6px; font-size: 14px; padding: 12px 10px; }
+.msg-body a { color: inherit; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.msg-body b { font-weight: 750; }
+@media (min-width: 901px) { .more-links { display: none; } }
+@media (max-width: 900px) {
+  html, body { height: 100%; overflow: hidden; }
+  body { position: fixed; inset: 0; width: 100%; }
+  #app { height: var(--vvh, 100dvh); display: flex; flex-direction: column; overflow: hidden; }
+  #app > .topbar { position: relative; top: auto; flex: none; }
+  #app > main { flex: 1; min-height: 0; width: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  /* Beskeder: hele skærmen er samtalen, som i Beskeder-appen */
+  main.chat-page { overflow: hidden; display: flex; flex-direction: column; padding: 10px 10px calc(env(safe-area-inset-bottom) + 88px); }
+  main.chat-page .page-head, main.chat-page .chat-layout > aside { display: none; }
+  main.chat-page .chat-layout { flex: 1; min-height: 0; display: flex; align-items: stretch; }
+  main.chat-page .chat { flex: 1; height: auto; min-height: 0; margin: 0; padding: 10px; gap: 10px; border-radius: 24px; }
+  main.chat-page .seg { align-self: stretch; } main.chat-page .seg-btn { flex: 1; justify-content: center; display: inline-flex; gap: 5px; align-items: center; }
+  main.chat-page .thread { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 4px 2px; }
+  main.enter.chat-page > *, main.enter.chat-page .chat-layout > * { animation: none; }
+  /* tastaturet oppe: menuen gemmes, skrivefeltet ligger lige over tastaturet */
+  body.kb .topbar nav { display: none; }
+  body.kb main.chat-page { padding-bottom: 8px; }
+  /* tekst i bobler kan markeres og kopieres; resten opfører sig som knapper */
+  .msg-body { -webkit-user-select: text; user-select: text; }
+  main, .topbar { -webkit-user-select: none; user-select: none; }
+  input, textarea, select { -webkit-user-select: text; user-select: text; }
+}
