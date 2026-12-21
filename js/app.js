@@ -98,7 +98,7 @@ function header(title) {
     <div><div class="eyebrow">${esc(dateLong(new Date().toISOString()).toUpperCase())}</div><h1>${esc(title)}</h1></div>
     <div class="head-pills">
       <span class="pill">${ic('clock')} ${last ? `Sidst: ${esc(actor(last.actor).name)} ${esc(ago(last.created_at))}` : 'Ingen aktivitet endnu'}</span>
-      <button class="pill" data-go="kladder">Til gennemsyn · ${queue}</button>
+      <button class="pill" data-act="round">Til gennemsyn · ${queue}</button>
       <button class="pill accent" data-act="note">${ic('idea')} Ny idé</button>
     </div></div>`;
 }
@@ -213,7 +213,7 @@ function viewOverblik() {
       ${top.length ? top.map((p, i) => `<button class="row-item" data-post="${p.id}"><span class="rank">${i + 1}</span><span class="grow"><b>${esc(p.title)}</b><small>${esc(dateShort(p.published_at || p.scheduled_at || p.created_at))} · ${esc(PLATFORMS[p.platform]?.name)}</small></span><b>${num(p.views)}</b></button>`).join('') : '<p class="muted">Ingen udgivne endnu.</p>'}
     </section>
     <section class="glass card">
-      <div class="card-head"><h2>Til gennemsyn</h2><button class="link" data-go="kladder">Kladder</button></div>
+      <div class="card-head"><h2>Til gennemsyn</h2>${review.length ? '<button class="btn primary small" data-act="round">Start godkend-runde</button>' : '<button class="link" data-go="kladder">Kladder</button>'}</div>
       ${review.length ? review.map((p) => postRow(p)).join('') : '<p class="muted">Ingen kladder lige nu.</p>'}
     </section>
     <section class="glass card">
@@ -253,7 +253,7 @@ function ordersCard() {
 function viewKladder() {
   const groups = ['review', 'draft', 'approved', 'scheduled', 'published', 'rejected'];
   return `${header('Kladder')}
-  <div class="toolbar"><button class="btn primary" data-act="new-post">+ Nyt opslag</button></div>
+  <div class="toolbar">${S.posts.some((p) => p.status === 'review') ? `<button class="btn primary" data-act="round">${ic('check')} Godkend-runde · ${reviewStories().length}</button>` : ''}<button class="btn" data-act="new-post">+ Nyt opslag</button></div>
   ${ordersCard()}
   ${groups.map((g) => {
     const list = S.posts.filter((p) => p.status === g).sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
@@ -638,6 +638,54 @@ function openNote() {
   return d;
 }
 
+// Godkend-runde: én historie ad gangen. Shorts, TikTok og Reel af samme historie godkendes med ét tryk.
+const storyKey = (p) => (p.idea_id ? `i${p.idea_id}` : '') || String(p.title || '').toLowerCase().replace(/[^a-z0-9$]+/g, ' ').trim();
+function reviewStories() {
+  const map = new Map();
+  for (const p of S.posts.filter((x) => x.status === 'review').sort((a, b) => (a.scheduled_at || '9').localeCompare(b.scheduled_at || '9'))) {
+    const k = storyKey(p);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(p);
+  }
+  return [...map.values()];
+}
+function roundHtml(list, i) {
+  const g = list[i]; const main = g.find((p) => p.media_url) || g[0];
+  return `<div class="modal-head"><div class="eyebrow">GODKEND-RUNDE · ${i + 1} AF ${list.length}</div><h2>${esc(main.title || '(uden titel)')}</h2></div>
+    ${mediaBlock(main)}
+    <div class="round-plats">${g.map((p) => `<span class="chip">${plat(p.platform)} · ${p.scheduled_at ? `${esc(dateShort(p.scheduled_at))} ${esc(time(p.scheduled_at))}` : 'intet tidspunkt'}${p.media_url ? '' : ' · mangler fil'}</span>`).join('')}</div>
+    ${main.hook ? `<p><b>Hook:</b> ${esc(main.hook)}</p>` : ''}
+    ${main.caption ? `<details><summary>Caption og kilder</summary><p class="pre small">${esc(main.caption)}</p></details>` : ''}
+    ${main.review ? `<p class="review-line small">${ic('check')} ${esc(main.review.slice(0, 400))}</p>` : ''}
+    <label>Kommentar til ChatGPT (kun hvis den skal rettes)<textarea name="comment" rows="2" placeholder="Fx: kortere hook, andet billede på slide 2"></textarea></label>
+    <div class="row end round-btns"><button class="btn" value="skip" formnovalidate>Spring over</button><button class="btn danger" value="fix" formnovalidate>Ret</button><span class="grow"></span>
+      <button class="btn primary" value="ok">${ic('check')} Godkend${g.length > 1 ? ` alle ${g.length}` : ''}</button></div>`;
+}
+function openRound() {
+  const list = reviewStories();
+  if (!list.length) return toast('Intet venter på dig');
+  let i = 0; let done = 0;
+  const d = modal(roundHtml(list, i), async (f, action) => {
+    const g = list[i];
+    if (action === 'ok') {
+      // Kun status ændres: et nyere medielink fra agenten bliver aldrig overskrevet
+      for (const p of g) await api.save('posts', { id: p.id, status: 'approved' });
+      await api.log('approve_post', `Godkendte "${g[0].title}" (${g.map((p) => PLATFORMS[p.platform]?.name || p.platform).join(', ')})`, 'post', g[0].id);
+      done += 1;
+    } else if (action === 'fix') {
+      const c = String(f.get('comment') || '').trim();
+      if (!c) { toast('Skriv hvad der skal rettes', true); throw new Error('mangler kommentar'); }
+      for (const p of g) await api.save('posts', { id: p.id, status: 'draft' });
+      const t = await api.save('tasks', { title: `Ret: ${g[0].title}`, details: `priess vil have rettet opslag ${g.map((p) => `#${p.id}`).join(', ')}: ${c}\nLæg den rettede version ind og sæt status review igen.`, assignee: 'chatgpt', created_by: 'priess' });
+      await api.log('create_task', `Sendte "${g[0].title}" til rettelse: ${c.slice(0, 120)}`, 'task', t.id);
+    }
+    i += 1;
+    if (i < list.length) { d.querySelector('form').innerHTML = roundHtml(list, i); d.scrollTop = 0; throw new Error('næste'); }
+    toast(done ? `Færdig · ${done} ${done === 1 ? 'historie' : 'historier'} godkendt` : 'Runden er færdig');
+  });
+  d.classList.add('round');
+}
+
 function openIdea(id) {
   const i = id ? S.ideas.find((x) => x.id === id) : { status: 'new', people: [], sources: [] };
   if (!i) return;
@@ -714,6 +762,7 @@ document.addEventListener('click', async (e) => {
   }
   if (d.act === 'new-idea') return openIdea(null);
   if (d.act === 'note') return openNote();
+  if (d.act === 'round') return openRound();
   if (d.act === 'new-post') return openPost(null);
   if (d.act === 'task') return openTask(null, d.assignee || 'any');
   if (d.act === 'refresh') return refresh(el);

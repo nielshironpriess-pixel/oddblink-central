@@ -641,3 +641,10 @@ dialog.modal .modal-head, dialog.modal form > h2:first-child { padding-right: 48
 .modal.note h2 svg { width: 22px; height: 22px; color: var(--red); }
 .modal.note .note-text { width: 100%; font: inherit; font-size: 17px; line-height: 1.4; min-height: 130px; resize: vertical; }
 .modal.note .btn.primary svg { width: 18px; height: 18px; vertical-align: -3px; margin-right: 4px; }
+
+/* Godkend-runde */
+.modal.round .eyebrow { font-size: 12px; letter-spacing: .08em; color: var(--red); font-weight: 700; }
+.modal.round .round-plats { display: flex; flex-wrap: wrap; gap: 6px; }
+.modal.round .pre { white-space: pre-wrap; word-break: break-word; }
+.modal.round details summary { cursor: pointer; font-weight: 600; }
+.modal.round .round-btns .btn.primary { min-width: 150px; }
