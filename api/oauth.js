@@ -7,7 +7,7 @@
 //   /api/oauth?step=client   (GET, navnet på klienten, til godkendelsessiden)
 //   /api/oauth?step=approve  (POST fra godkendelsessiden, med dit login)
 //   /oauth/token      (POST, kode → adgangsnøgle, og fornyelse) → ?step=token
-import { db, body, bearer, baseUrl, cors, sha256, randomToken, whoAmI, clip } from './_lib.js';
+import { db, body, bearer, baseUrl, cors, sha256, randomToken, whoAmI, clip, actorOf } from './_lib.js';
 
 const ACCESS_TTL = 60 * 60 * 24 * 7; // 7 dage
 const REFRESH_TTL = 60 * 60 * 24 * 180; // 180 dage
@@ -103,6 +103,8 @@ async function approve(req, res) {
     code_challenge: clip(b.code_challenge, 200),
     expires_at: new Date(Date.now() + CODE_TTL * 1000).toISOString(),
   });
+  const actor = actorOf(c.client_name);
+  await q.insert('activity', { actor, action: 'connected', summary: `${actor === 'chatgpt' ? 'ChatGPT' : actor === 'claude' ? 'Claude' : actor} er forbundet til Centralen` }).catch(() => {});
   back.searchParams.set('code', code);
   res.status(200).json({ redirect: back.href });
 }
