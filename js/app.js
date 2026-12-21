@@ -316,11 +316,15 @@ function render() {
   const prevInd = $('.tab-ind')?.getBoundingClientRect();
   const navPrev = $('.topbar nav')?.getBoundingClientRect();
   const unread = S.messages.filter((m) => m.sender !== 'priess' && !(m.read_by || []).includes('priess')).length;
+  const sideStats = latestStats();
   $('#app').innerHTML = `<header class="glass topbar">
       <div class="brand"><img src="assets/logo-192.png" class="logo" alt="" width="36" height="36"><span>ODD<b>BLINK</b></span>${api.mode === 'demo' ? '<span class="chip">demo</span>' : ''}</div>
       <nav><span class="tab-ind" aria-hidden="true"></span>${TABS.map(([k, n, i]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-go="${k}"><i>${i}</i>${n}${k === 'beskeder' && unread ? `<span class="badge">${unread}</span>` : ''}</button>`).join('')}</nav>
-      <button class="icon-btn" data-act="refresh" aria-label="Opdater" title="Opdater"><span>↻</span></button>
-      <button class="link small" data-act="logout">Log ud</button>
+      <div class="side-channels"><div class="label">KANALER</div>${Object.entries(CHANNELS).map(([k, n]) => `<button class="side-ch" data-go="statistik"><span class="plat ${{ youtube: 'yt', tiktok: 'tt', instagram: 'ig' }[k]}"><i>${{ youtube: '▶', tiktok: '♪', instagram: '◎' }[k]}</i>${n}</span><small>${num(sideStats[k]?.followers)}</small></button>`).join('')}</div>
+      <div class="side-foot">
+        <button class="icon-btn" data-act="refresh" aria-label="Opdater" title="Opdater"><span>↻</span></button>
+        <button class="link small" data-act="logout">Log ud</button>
+      </div>
     </header>
     <main class="${S.enter ? 'enter' : ''}">${VIEWS[S.tab]()}</main>`;
   S.enter = false;
