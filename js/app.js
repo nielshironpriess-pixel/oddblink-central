@@ -265,7 +265,7 @@ function render() {
   if (!VIEWS[S.tab]) S.tab = 'overblik';
   const scroll = window.scrollY;
   $('#app').innerHTML = `<header class="glass topbar">
-      <div class="brand"><img src="assets/icon.svg" alt="" width="36" height="36"><span>ODD<b>BLINK</b></span>${api.mode === 'demo' ? '<span class="chip">demo</span>' : ''}</div>
+      <div class="brand"><img src="assets/logo-192.png" class="logo" alt="" width="36" height="36"><span>ODD<b>BLINK</b></span>${api.mode === 'demo' ? '<span class="chip">demo</span>' : ''}</div>
       <nav>${TABS.map(([k, n, i]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-go="${k}"><i>${i}</i>${n}</button>`).join('')}</nav>
       <button class="link small" data-act="logout">Log ud</button>
     </header>
@@ -447,7 +447,7 @@ function onChange(table, type, row, old) {
 // ---------- login og start ----------
 function loginView(err = '') {
   $('#app').innerHTML = `<main class="center"><div class="glass auth-card">
-    <div class="brand"><img src="assets/icon.svg" alt="" width="40" height="40"><span>ODD<b>BLINK</b></span></div>
+    <div class="brand"><img src="assets/logo-192.png" class="logo" alt="" width="40" height="40"><span>ODD<b>BLINK</b></span></div>
     <h1>Central</h1><form id="login" class="stack">
     <input name="email" type="email" placeholder="Email" autocomplete="username" required>
     <input name="password" type="password" placeholder="Adgangskode" autocomplete="current-password" required>

@@ -42,7 +42,7 @@ a { color: var(--blue); }
   padding: 14px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 900; font-size: 26px; letter-spacing: -.03em; }
 .brand b { color: var(--blue); font-weight: 900; }
-.brand img { border-radius: 10px; }
+.brand img, img.logo { border-radius: 22%; }
 nav { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; }
 .tab { border: 0; background: transparent; padding: 10px 14px; border-radius: 999px; font-weight: 700; display: flex; gap: 8px; align-items: center; transition: background .2s, color .2s, transform .2s; }
 .tab i { font-style: normal; opacity: .7; }
