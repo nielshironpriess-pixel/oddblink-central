@@ -131,6 +131,13 @@ async function log(q, actor, action, summary, refType = null, refId = null) {
   await q.insert('activity', { actor, action: clip(action, 60), summary: clip(summary, 2000), ref_type: refType, ref_id: refId }).catch((e) => console.error('log', e));
 }
 
+// Et ChatGPT-bibliotekslink kræver login og kan ikke afspilles i Centralen: brug get_upload_link i stedet
+function checkMedia(row) {
+  if (row.media_url && /^https?:\/\/([\w-]+\.)?(chatgpt\.com|openai\.com|oaiusercontent\.com)\//i.test(row.media_url)) {
+    throw new Error('media_url må ikke være et ChatGPT-link (det kræver login og kan ikke afspilles i Centralen). Upload selve videofilen med get_upload_link, eller brug et offentligt link (Google Drive delt med alle med linket, YouTube). Skriv Library-filnavnet i notes, hvis det ikke kan lade sig gøre.');
+  }
+}
+
 // ---------- værktøjerne ----------
 export const HANDLERS = {
   async get_briefing(q, a, actor) {
@@ -168,6 +175,7 @@ export const HANDLERS = {
   async create_post(q, a, actor) {
     const row = pick(a, POST_FIELDS);
     if (row.status === 'approved') row.status = 'review';
+    checkMedia(row);
     const p = await q.insert('posts', { ...row, created_by: actor, updated_by: actor });
     await log(q, actor, 'create_post', `Oprettede ${p.platform}-opslag "${p.title}" (${p.status})`, 'post', p.id);
     const n = postNotice(p, null, actor); if (n) await notify(q, n);
@@ -177,6 +185,7 @@ export const HANDLERS = {
   async update_post(q, a, actor) {
     const row = pick(a, POST_FIELDS);
     if (row.status === 'approved') throw new Error('Kun priess kan godkende et opslag. Sæt det til review i stedet.');
+    checkMedia(row);
     const before = row.status ? (await q.one(`posts?id=eq.${Math.trunc(a.id)}&select=status`))?.status : undefined;
     const p = await q.patch(`posts?id=eq.${Math.trunc(a.id)}`, { ...row, updated_by: actor, updated_at: new Date().toISOString() });
     if (!p) throw new Error('Opslaget findes ikke');

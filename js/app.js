@@ -450,10 +450,16 @@ function mediaEmbed(url) {
   if (/\.(mp4|mov|webm|m4v)(\?|$)/i.test(u) || u.startsWith('blob:') || u.includes('/storage/v1/object/')) return `<video src="${u}" controls playsinline preload="metadata"></video>`;
   return `<a class="btn" href="${u}" target="_blank" rel="noopener">${ic('play')} Åbn videoen</a>`;
 }
+// Links, der kun virker, når man er logget ind i ChatGPT, kan ikke afspilles her
+const chatgptOnly = (u) => /^https?:\/\/([\w-]+\.)?(chatgpt\.com|openai\.com|oaiusercontent\.com)\//i.test(String(u || ''));
 function mediaBlock(p) {
-  return `<div class="media ${p.media_url ? '' : 'none'}" data-media="${p.id}">
-    ${p.media_url ? mediaEmbed(p.media_url) : '<div class="media-empty"><b>Ingen video endnu</b><span class="muted small">Upload filen her, eller bed agenten lægge et link i opslaget.</span></div>'}
-    <label class="btn small upload">${p.media_url ? 'Skift video' : `${ic('upload')} Upload video`}<input type="file" accept="video/*,image/*" hidden data-upload="${p.id}"></label>
+  const playable = p.media_url && !chatgptOnly(p.media_url);
+  const empty = chatgptOnly(p.media_url)
+    ? '<div class="media-empty"><b>Videoen ligger kun i ChatGPT</b><span class="muted small">ChatGPT er bedt om at uploade den hertil. Du kan også uploade filen selv.</span></div>'
+    : '<div class="media-empty"><b>Ingen video endnu</b><span class="muted small">Upload filen her, eller bed agenten lægge et link i opslaget.</span></div>';
+  return `<div class="media ${playable ? '' : 'none'}" data-media="${p.id}">
+    ${playable ? mediaEmbed(p.media_url) : empty}
+    <label class="btn small upload">${playable ? 'Skift video' : `${ic('upload')} Upload video`}<input type="file" accept="video/*,image/*" hidden data-upload="${p.id}"></label>
   </div>`;
 }
 document.addEventListener('change', async (e) => {
