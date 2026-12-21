@@ -163,10 +163,25 @@ function viewKalender() {
   ${unscheduled.length ? `<section class="glass card"><h2>Uden tidspunkt</h2>${unscheduled.map((p) => postRow(p)).join('')}</section>` : ''}`;
 }
 
+// Bestilte videoer: opgaver til ChatGPT, der starter med "Producér:". ChatGPT tager dem ved sin timekørsel (xx.10).
+function nextRun() {
+  const d = new Date(); const n = new Date(d); n.setMinutes(10, 0, 0); if (n <= d) n.setHours(n.getHours() + 1);
+  return n.toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit', timeZone: TZ });
+}
+function ordersCard() {
+  const orders = S.tasks.filter((t) => t.assignee === 'chatgpt' && /^Producér/i.test(t.title || '') && ['open', 'in_progress', 'blocked'].includes(t.status))
+    .sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''));
+  if (!orders.length) return '';
+  const label = { open: `Starter ca. kl. ${nextRun()}`, in_progress: 'ChatGPT laver den nu', blocked: 'Sidder fast' };
+  return `<section class="glass card"><div class="card-head"><h2>Bestilte videoer</h2><span class="muted small">${orders.length}</span></div>
+    ${orders.map((t) => `<button class="row-item" data-task="${t.id}"><span class="grow"><b>${esc(t.title.replace(/^Producér:\s*/i, ''))}</b><small>Bestilt ${esc(ago(t.created_at))} · hos ChatGPT</small></span><span class="chip st-${t.status === 'blocked' ? 'rejected' : t.status === 'in_progress' ? 'approved' : 'review'}">${label[t.status]}</span></button>`).join('')}
+    <p class="muted small">ChatGPT laver bestilte videoer i sin faste kørsel hvert hele time + 10 min. Færdige videoer lander her under "Til gennemsyn".</p></section>`;
+}
 function viewKladder() {
   const groups = ['review', 'draft', 'approved', 'scheduled', 'published', 'rejected'];
   return `${header('Kladder')}
   <div class="toolbar"><button class="btn primary" data-act="new-post">+ Nyt opslag</button></div>
+  ${ordersCard()}
   ${groups.map((g) => {
     const list = S.posts.filter((p) => p.status === g).sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
     if (!list.length) return '';
@@ -546,7 +561,7 @@ function openIdea(id) {
     if (action === 'produce') {
       const t = await api.save('tasks', { title: `Producér: ${saved.title}`, details: `Lav en video ud fra idé #${saved.id} i idébanken, følg stilreglerne, og læg den som kladde til gennemsyn.`, assignee: 'chatgpt', created_by: 'priess' });
       await api.log('create_task', `Bestilte video til ChatGPT: "${saved.title}"`, 'task', t.id);
-      toast('Bestilt hos ChatGPT');
+      toast(`Bestilt hos ChatGPT · starter ca. kl. ${nextRun()}`);
     }
   });
 }
