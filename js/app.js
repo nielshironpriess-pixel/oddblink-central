@@ -1,6 +1,6 @@
 // OddBlink Central: én side med faner. Alt hentes én gang og holdes opdateret via realtime,
 // så det, Claude og ChatGPT laver gennem MCP, dukker op med det samme.
-import { mountWorkshop } from './workshop.js?v=2';
+import { mountWorkshop } from './workshop.js?v=4';
 import { ic } from './icons.js';
 import { makeBackend } from './data.js';
 

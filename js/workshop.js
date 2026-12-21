@@ -6,7 +6,7 @@ let getState = () => null;
 let cv = null; let ctx = null; let W = 0; let H = 0; let dpr = 1;
 let t0 = performance.now(); let last = t0; let running = false;
 const cards = []; const tiles = []; const parts = []; const confetti = [];
-let spawnT = 0; let titleIx = 0; let jumpT = -9; let phonePulse = 0; let flash = 0;
+let cheerT = -9; let spawnT = 0; let titleIx = 0; let jumpT = -9; let phonePulse = 0; let flash = 0;
 
 const RED = '#e60113'; const CL = '#e07a52'; const CL2 = '#b8512f'; const GP = '#10a37f';
 const PLAT = { youtube_shorts: '#ff0033', tiktok: '#25f4ee', instagram_feed: '#d62976', instagram_reel: '#fa7e1e', instagram_story: '#962fbf', youtube_long: '#ff0033' };
@@ -45,17 +45,19 @@ function bind() {
 
 function loop(ts) {
   requestAnimationFrame(loop);
+  if (document.hidden || !bind()) { last = ts; return; }
+  if (W < 520 && ts - last < 30) return; // 30 fps på telefon: sparer batteri
   const dt = Math.min(0.05, (ts - last) / 1000); last = ts;
-  if (document.hidden || !bind()) return;
   const st = getState() || {};
   const t = now();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const s = Math.max(0.62, Math.min(1, W / 720));
-  const ground = H - 46 * s;
+  const narrow = W < 520;
+  const s = narrow ? Math.max(0.6, Math.min(0.8, W / 460)) : Math.max(0.62, Math.min(1, W / 720));
+  const ground = H - (narrow ? 34 : 46) * s;
+  const cx = W * (narrow ? 0.15 : 0.15); const gx = W * (narrow ? 0.66 : 0.64);
   const L = {
-    s, ground,
-    cx: W * 0.15, gx: W * 0.64, px: W * 0.9,
-    beltA: Math.max(W * 0.27, W * 0.15 + 82 * s), beltB: W * 0.64 - 100 * s, beltY: ground - 62 * s,
+    s, ground, narrow, cx, gx, px: W * (narrow ? 0.9 : 0.9),
+    beltA: narrow ? cx + 44 * s : Math.max(W * 0.27, cx + 82 * s), beltB: gx - (narrow ? 96 : 100) * s, beltY: ground - 62 * s,
   };
   update(st, L, t, dt);
   drawBg(L, t, st);
@@ -96,7 +98,7 @@ function update(st, L, t, dt) {
   }
   for (let i = tiles.length - 1; i >= 0; i--) {
     const v = tiles[i];
-    if (t - v.born > 1.1) { tiles.splice(i, 1); phonePulse = 1; burst(L.px, L.ground - 92 * L.s, 18); }
+    if (t - v.born > 1.1) { tiles.splice(i, 1); phonePulse = 1; burst(L.px, L.ground - 92 * L.s, 24); cheerT = t; }
   }
   flash = Math.max(0, flash - dt * 2.5);
   phonePulse = Math.max(0, phonePulse - dt * 1.6);
@@ -124,6 +126,13 @@ function drawBg(L, t, st) {
     rg.addColorStop(0, `rgba(${c},${sleepy ? a * 0.4 : a})`); rg.addColorStop(1, `rgba(${c},0)`);
     ctx.fillStyle = rg; ctx.fillRect(0, 0, W, H);
   }
+  // scenelys, der fejer langsomt hen over scenen
+  if (!sleepy) for (const [i, c] of [[0, '230,1,19'], [1, '255,200,170']]) {
+    const sx = W * (0.3 + i * 0.4); const ang = Math.sin(t * 0.35 + i * 2) * 0.35;
+    ctx.save(); ctx.translate(sx, -10); ctx.rotate(ang);
+    const lg = ctx.createLinearGradient(0, 0, 0, L.ground); lg.addColorStop(0, `rgba(${c},.18)`); lg.addColorStop(1, `rgba(${c},0)`);
+    ctx.fillStyle = lg; ctx.beginPath(); ctx.moveTo(-8, 0); ctx.lineTo(8, 0); ctx.lineTo(70 * L.s, L.ground); ctx.lineTo(-70 * L.s, L.ground); ctx.fill(); ctx.restore();
+  }
   // gulv med perspektiv-gitter
   ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(0, L.ground, W, H - L.ground);
   ctx.strokeStyle = 'rgba(230,1,19,.22)'; ctx.lineWidth = 1;
@@ -140,7 +149,7 @@ function drawBg(L, t, st) {
   // OddBlink-skilt
   ctx.save(); ctx.font = `900 ${Math.round(13 * L.s)}px system-ui, sans-serif`; ctx.textAlign = 'center';
   ctx.fillStyle = `rgba(230,1,19,${0.55 + 0.2 * Math.sin(t * 2)})`; ctx.shadowColor = RED; ctx.shadowBlur = 12;
-  ctx.fillText('ODDBLINK · REDAKTIONEN', W / 2, 22 * L.s + 6); ctx.restore();
+  if (L.narrow) { ctx.textAlign = 'right'; ctx.fillText('ODDBLINK', W - 12, 24); } else ctx.fillText('ODDBLINK · REDAKTIONEN', W / 2, 22 * L.s + 6); ctx.restore();
 }
 
 function drawBelt(L, t) {
@@ -169,7 +178,7 @@ function drawCards(L) {
     ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
     ctx.fillStyle = '#fbf3ea'; rr(-w / 2, -h / 2, w, h, 6 * s); ctx.fill(); ctx.shadowColor = 'transparent';
     ctx.fillStyle = PLAT[c.plat] || RED; rr(-w / 2, -h / 2, 6 * s, h, [6 * s, 0, 0, 6 * s]); ctx.fill();
-    ctx.fillStyle = '#1a0f10'; ctx.font = `700 ${Math.round(9.5 * s)}px system-ui, sans-serif`; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#1a0f10'; ctx.font = `700 ${Math.round(9.5 * s)}px system-ui, sans-serif`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
     const words = String(c.title).split(' '); let l1 = ''; let l2 = '';
     for (const wd of words) { if (ctx.measureText(`${l1} ${wd}`).width < w - 16 * s && !l2) l1 = `${l1} ${wd}`.trim(); else l2 = `${l2} ${wd}`.trim(); }
     if (ctx.measureText(l2).width > w - 16 * s) { while (l2 && ctx.measureText(`${l2}…`).width > w - 16 * s) l2 = l2.slice(0, -1); l2 += '…'; }
@@ -205,7 +214,7 @@ function eyes(x, y, s, look, blink, col = '#fff', pupil = '#120708') {
   }
 }
 const blinkAt = (t, off) => { const p = (t + off) % 3.7; return p < 0.12 ? Math.abs(p - 0.06) / 0.06 : 1; };
-const jumpY = (t) => { const k = t - jumpT; return k > 0 && k < 0.6 ? -Math.sin((k / 0.6) * Math.PI) * 26 : 0; };
+const jumpY = (t) => { const k = t - jumpT; const c = t - cheerT; return (k > 0 && k < 0.6 ? -Math.sin((k / 0.6) * Math.PI) * 26 : 0) + (c > 0 && c < 0.45 ? -Math.sin((c / 0.45) * Math.PI) * 10 : 0); };
 
 function drawClaude(L, t, st) {
   const { s } = L; const mode = st.claude?.mode || 'sleep';
@@ -213,9 +222,12 @@ function drawClaude(L, t, st) {
   const bob = sleep ? Math.sin(t * 1.4) * 1.5 : Math.sin(t * (mode === 'write' ? 9 : 3.2)) * (mode === 'write' ? 1.6 : 3);
   const sq = 1 + (sleep ? Math.sin(t * 1.4) * 0.03 : Math.sin(t * 3.2) * 0.03);
   const x = L.cx; const base = L.ground + jumpY(t);
-  // skrivebord og skærm
-  const dx = x + 46 * s; const dy = L.ground - 52 * s;
+  // skrivebord og skærm (på telefon: en flydende tablet i hånden)
+  const dx = L.narrow ? x + 30 * s : x + 46 * s; const dy = L.narrow ? L.ground - 70 * s : L.ground - 52 * s;
+  if (!L.narrow) {
   ctx.fillStyle = '#2a0f12'; rr(dx - 30 * s, dy, 60 * s, 8 * s, 3 * s); ctx.fill(); ctx.fillRect(dx - 24 * s, dy + 8 * s, 5 * s, 44 * s); ctx.fillRect(dx + 19 * s, dy + 8 * s, 5 * s, 44 * s);
+  }
+  if (!L.narrow) {
   ctx.save(); ctx.fillStyle = '#0d0506'; rr(dx - 24 * s, dy - 40 * s, 48 * s, 34 * s, 5 * s); ctx.fill();
   ctx.beginPath(); ctx.rect(dx - 20 * s, dy - 36 * s, 40 * s, 26 * s); ctx.clip();
   ctx.fillStyle = sleep ? '#1a0a0c' : '#2a0c10'; ctx.fillRect(dx - 20 * s, dy - 36 * s, 40 * s, 26 * s);
@@ -225,6 +237,7 @@ function drawClaude(L, t, st) {
   }
   ctx.restore();
   ctx.fillStyle = '#1a0a0c'; ctx.fillRect(dx - 3 * s, dy - 6 * s, 6 * s, 6 * s);
+  }
   // krop
   ctx.save(); ctx.translate(x, base + bob); ctx.scale(1 / sq, sq);
   ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(0, 0, 30 * s, 6 * s, 0, 0, 7); ctx.fill();
@@ -322,7 +335,7 @@ function drawPhone(L, t, st) {
   ctx.font = `700 ${Math.round(7 * s)}px system-ui, sans-serif`; ctx.fillText('TIL DIG', 0, 14 * s);
   if (n) { ctx.fillStyle = '#fff'; rr(-19 * s, 22 * s, 38 * s, 12 * s, 6 * s); ctx.fill(); ctx.fillStyle = RED; ctx.font = `800 ${Math.round(6.5 * s)}px system-ui`; ctx.fillText('GODKEND', 0, 28.5 * s); }
   ctx.restore();
-  ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.font = `700 ${Math.round(10 * s)}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.fillText('priess', x, L.ground + 18 * s);
+  ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.font = '700 11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText('priess', x, L.ground + 18 * s);
 }
 
 function drawTiles(L) {
@@ -370,24 +383,31 @@ function drawParts(dt) {
   ctx.globalAlpha = 1;
 }
 
-function bubble(x, y, text, s, col) {
-  ctx.font = `700 ${Math.round(10.5 * s + 1)}px system-ui, sans-serif`;
-  const maxW = Math.max(90, 150 * s);
+function bubble(x, y, text, s, col, maxW = 150) {
+  ctx.font = '700 11px system-ui, sans-serif';
   let tx = text; while (tx.length > 4 && ctx.measureText(tx).width > maxW) tx = `${tx.slice(0, -2)}…`;
-  const w = ctx.measureText(tx).width + 18; const h = 22 * s + 2;
+  const w = ctx.measureText(tx).width + 24; const h = 22;
   const bx = Math.max(4, Math.min(W - w - 4, x - w / 2));
   ctx.fillStyle = 'rgba(255,255,255,.95)'; rr(bx, y - h, w, h, h / 2); ctx.fill();
   ctx.beginPath(); ctx.moveTo(x - 5, y - 1); ctx.lineTo(x + 5, y - 1); ctx.lineTo(x, y + 6); ctx.fill();
-  ctx.fillStyle = col; ctx.beginPath(); ctx.arc(bx + 9, y - h / 2, 3, 0, 7); ctx.fill();
-  ctx.fillStyle = '#1a0f10'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(tx, bx + 15, y - h / 2 + 0.5);
+  ctx.fillStyle = col; ctx.beginPath(); ctx.arc(bx + 10, y - h / 2, 3.2, 0, 7); ctx.fill();
+  ctx.fillStyle = '#1a0f10'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(tx, bx + 17, y - h / 2 + 0.5);
 }
 
 function drawBubbles(L, t, st) {
   const { s } = L;
-  if (st.claude) bubble(L.cx, L.ground - 116 * s + Math.sin(t * 2) * 2, st.claude.text, s, CL);
-  if (st.gpt) bubble(L.gx, L.ground - 124 * s + Math.sin(t * 2 + 1) * 2, st.gpt.text, s, GP);
+  const mw = L.narrow ? W * 0.44 : 170;
+  if (st.claude) bubble(L.cx, L.ground - (L.narrow ? 96 : 116) * s + Math.sin(t * 2) * 2, st.claude.text, s, CL, mw);
+  if (st.gpt) bubble(L.gx, L.ground - (L.narrow ? 142 : 124) * s + Math.sin(t * 2 + 1) * 2, st.gpt.text, s, GP, mw);
   ctx.textAlign = 'left';
-  ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.font = `700 ${Math.round(10 * s)}px system-ui, sans-serif`; ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.font = '700 11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
   ctx.fillText('Claude', L.cx, L.ground + 18 * s); ctx.fillText('ChatGPT', L.gx, L.ground + 18 * s);
-  ctx.fillText(`${st.drafts ?? 0} kladder · ${st.queue ?? 0} i produktion`, (L.beltA + L.beltB) / 2, L.ground + 18 * s);
+  if (!L.narrow) ctx.fillText(`${st.drafts ?? 0} kladder · ${st.queue ?? 0} i produktion`, (L.beltA + L.beltB) / 2, L.ground + 18 * s);
+  else chip(`${st.drafts ?? 0} kladder · ${st.queue ?? 0} i produktion`, 10, 10);
+}
+
+function chip(text, x, y) {
+  ctx.font = '700 11px system-ui, sans-serif'; const w = ctx.measureText(text).width + 16;
+  ctx.fillStyle = 'rgba(255,255,255,.1)'; rr(x, y, w, 20, 10); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(text, x + 8, y + 10.5);
 }
