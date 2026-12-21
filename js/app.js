@@ -42,6 +42,8 @@ const TABS = [
   ['overblik', 'Overblik', ic('home')], ['kalender', 'Kalender', ic('calendar')], ['kladder', 'Kladder', ic('drafts')], ['ideer', 'Idébank', ic('idea')],
   ['statistik', 'Statistik', ic('chart')], ['strategi', 'Mål & strategi', ic('target')], ['agenter', 'Agenter', ic('zap')], ['beskeder', 'Beskeder', ic('message')],
 ];
+// Telefon/tablet: åbn ikke tastaturet af sig selv
+const touch = () => matchMedia('(pointer: coarse)').matches;
 // På telefonen ligger disse under "Mere", så menuen i bunden har fem faste knapper
 const MORE = ['ideer', 'statistik', 'strategi', 'agenter'];
 // Projekterne hvor du taler med agenterne direkte
@@ -561,8 +563,8 @@ document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-go],[data-post],[data-idea],[data-task],[data-act],[data-target],[data-stats],[data-copy],[data-to]');
   if (!el || el.closest('dialog')) return;
   const d = el.dataset;
-  if (d.go) { if (d.go !== S.tab) S.enter = true; S.tab = d.go; location.hash = d.go; window.scrollTo(0, 0); render(); if (d.go === 'beskeder') $('#draft')?.focus(); return; }
-  if (d.to) { S.to = d.to; render(); $('#draft')?.focus(); return; }
+  if (d.go) { if (d.go !== S.tab) S.enter = true; S.tab = d.go; location.hash = d.go; window.scrollTo(0, 0); render(); if (d.go === 'beskeder' && !touch()) $('#draft')?.focus(); return; }
+  if (d.to) { S.to = d.to; render(); if (!touch()) $('#draft')?.focus(); return; }
   if (d.post) return openPost(Number(d.post));
   if (d.idea) return openIdea(Number(d.idea));
   if (d.task) return openTask(Number(d.task));
