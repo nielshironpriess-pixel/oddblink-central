@@ -63,7 +63,8 @@ const PROJECT_LINKS = {
 };
 const TO_NAMES = { both: 'Claude og ChatGPT', claude: 'Claude', chatgpt: 'ChatGPT' };
 
-const S = { tab: (location.hash.slice(1) || 'overblik'), posts: [], ideas: [], stats: [], settings: {}, tasks: [], activity: [], messages: [], fresh: new Set(), to: 'both', draft: '', enter: true, typing: new Set() };
+const WANT_NOTE = location.hash === '#ide';
+const S = { tab: (WANT_NOTE ? 'overblik' : (location.hash.slice(1) || 'overblik')), posts: [], ideas: [], stats: [], settings: {}, tasks: [], activity: [], messages: [], fresh: new Set(), to: 'both', draft: '', enter: true, typing: new Set() };
 let api;
 
 // ---------- grundlag ----------
@@ -98,7 +99,7 @@ function header(title) {
     <div class="head-pills">
       <span class="pill">${ic('clock')} ${last ? `Sidst: ${esc(actor(last.actor).name)} ${esc(ago(last.created_at))}` : 'Ingen aktivitet endnu'}</span>
       <button class="pill" data-go="kladder">Til gennemsyn · ${queue}</button>
-      <button class="pill accent" data-act="new-idea">${ic('plus')} Ny idé</button>
+      <button class="pill accent" data-act="note">${ic('idea')} Ny idé</button>
     </div></div>`;
 }
 
@@ -431,7 +432,8 @@ function render() {
         <button class="link small" data-act="logout">Log ud</button>
       </div>
     </header>
-    <main class="${S.enter ? 'enter' : ''} ${S.tab === 'beskeder' ? 'chat-page' : ''}">${VIEWS[S.tab]()}</main>`;
+    <main class="${S.enter ? 'enter' : ''} ${S.tab === 'beskeder' ? 'chat-page' : ''}">${VIEWS[S.tab]()}</main>
+    ${S.tab === 'beskeder' ? '' : `<button class="note-fab" data-act="note" aria-label="Ny idé til Claude" title="Ny idé til Claude">${ic('idea')}</button>`}`;
   S.enter = false;
   S.shownTab = S.tab;
   scroller().scrollTop = scroll;
@@ -613,6 +615,29 @@ function openPost(id) {
   });
 }
 
+// Hurtig idé: skriv løst, så gemmes den i idébanken og Claude undersøger den live
+function openNote() {
+  if (document.querySelector('dialog.note[open]')) return;
+  const d = modal(`<div class="modal-head"><h2>${ic('idea')} Ny idé</h2><small class="muted">Skriv den bare løst. Claude finder fakta, kilder, vinkel og hook og svarer dig i Beskeder.</small></div>
+    <textarea name="note" class="note-text" rows="5" placeholder="Fx: Drake har en 50 m lang privatjet. Hvad koster den?" required maxlength="2000"></textarea>
+    <div class="row end"><button class="link small" value="form" formnovalidate type="submit">Udfyld selv</button><span class="grow"></span><button class="btn primary" value="send">${ic('claude')} Send til Claude</button></div>`,
+  async (f, action) => {
+    if (action === 'form') { setTimeout(() => openIdea(null), 0); return; }
+    const text = String(f.get('note') || '').trim();
+    if (!text) throw new Error('tom');
+    const first = text.split('\n')[0].trim();
+    const title = first.length > 80 ? `${first.slice(0, 77).trim()}…` : first;
+    const idea = await run(() => api.save('ideas', { title, angle: text, status: 'new', created_by: 'priess', notes: 'Hurtig note fra priess. Claude undersøger den.', people: [], sources: [] }));
+    await api.log('add_idea', `Ny idé (note): "${idea.title}"`, 'idea', idea.id);
+    const msg = await api.save('messages', { sender: 'priess', recipient: 'claude', read_by: ['priess'], body: `💡 Ny idé #${idea.id} fra min note:\n${text}\n\nUndersøg den: tjek at den holder, find 2-3 gode kilder, og skriv vinkel, hook, kategori, personer og en score 1-10 ind på idé #${idea.id} med update_idea. Svar mig kort med din vurdering, og om den skal bestilles som video.` });
+    toast('Sendt til Claude · svaret kommer i Beskeder');
+    askAgents(msg);
+  });
+  d.classList.add('note');
+  if (!touch()) setTimeout(() => d.querySelector('textarea')?.focus(), 80);
+  return d;
+}
+
 function openIdea(id) {
   const i = id ? S.ideas.find((x) => x.id === id) : { status: 'new', people: [], sources: [] };
   if (!i) return;
@@ -688,6 +713,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (d.act === 'new-idea') return openIdea(null);
+  if (d.act === 'note') return openNote();
   if (d.act === 'new-post') return openPost(null);
   if (d.act === 'task') return openTask(null, d.assignee || 'any');
   if (d.act === 'refresh') return refresh(el);
@@ -783,7 +809,7 @@ document.addEventListener('submit', async (e) => {
   await api.log('update_settings', 'Opdaterede mål, strategi og stilregler', 'settings', 1);
 });
 
-window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (t && t !== S.tab && VIEWS[t]) { S.tab = t; S.enter = true; render(); } });
+window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (t === 'ide') { history.replaceState(null, '', `#${S.tab}`); return openNote(); } if (t && t !== S.tab && VIEWS[t]) { S.tab = t; S.enter = true; render(); } });
 window.addEventListener('resize', () => placeIndicator());
 
 // Realtime: læg ændringen ind, markér den som ny et øjeblik, og tegn siden igen (ikke mens en dialog er åben)
@@ -844,6 +870,7 @@ async function start() {
   }
   api.subscribe(onChange);
   render();
+  if (WANT_NOTE) { history.replaceState(null, '', '#overblik'); openNote(); }
   setInterval(() => { if (!document.querySelector('dialog[open]') && document.visibilityState === 'visible') render(); }, 60000); // "x min. siden"
 }
 

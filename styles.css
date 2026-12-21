@@ -629,3 +629,15 @@ dialog.modal .modal-head, dialog.modal form > h2:first-child { padding-right: 48
 @media (prefers-reduced-motion: reduce) { .workshop * { animation: none !important; } }
 .workshop .ws-canvas { display: block; width: 100%; height: 300px; border-radius: 20px; background: #1c080b; cursor: pointer; touch-action: manipulation; }
 @media (max-width: 900px) { .workshop .ws-canvas { height: 220px; } }
+
+/* Hurtig idé: den røde pære nederst til højre, og notearket */
+.note-fab { position: fixed; right: 22px; bottom: calc(env(safe-area-inset-bottom) + 22px); z-index: 25; width: 56px; height: 56px; border-radius: 50%; border: 0; display: grid; place-items: center;
+  background: linear-gradient(135deg, var(--red), var(--deep)); color: #fff; box-shadow: 0 10px 28px rgba(140, 0, 16, .38), inset 0 1px 0 rgba(255, 255, 255, .35); cursor: pointer;
+  transition: transform .2s var(--ease); -webkit-tap-highlight-color: transparent; }
+.note-fab svg { width: 26px; height: 26px; }
+.note-fab:active { transform: scale(.92); }
+@media (max-width: 900px) { .note-fab { right: 16px; bottom: calc(env(safe-area-inset-bottom) + 92px); width: 52px; height: 52px; } }
+.modal.note h2 { display: flex; align-items: center; gap: 8px; }
+.modal.note h2 svg { width: 22px; height: 22px; color: var(--red); }
+.modal.note .note-text { width: 100%; font: inherit; font-size: 17px; line-height: 1.4; min-height: 130px; resize: vertical; }
+.modal.note .btn.primary svg { width: 18px; height: 18px; vertical-align: -3px; margin-right: 4px; }
