@@ -52,7 +52,7 @@ test('begge svarer live og bruger værktøjerne', async () => {
   assert.equal(seen.openai[1].previous_response_id, 'r1');
   assert.equal(seen.openai[1].input[0].type, 'function_call_output');
   assert.match(seen.openai[1].input[0].output, /Test/);
-  assert.deepEqual([...fake.tables.messages.find((m) => m.id === 500).read_by].sort(), ['chatgpt', 'claude', 'priess']);
+  assert.deepEqual([...fake.tables.messages.find((m) => m.id === 500).read_by], ['priess']); // bliver ulæst til agenternes egne kørsler
 });
 
 test('uden nøgle svarer agenten pænt, at den mangler', async () => {
