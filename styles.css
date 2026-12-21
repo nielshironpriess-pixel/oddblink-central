@@ -491,3 +491,6 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .more-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
 @media (max-width: 900px) { .topbar .side-foot .link { display: none; } }
 @media (min-width: 901px) { .more-foot { display: none; } }
+/* luk-knappen ligger oven på arket, så indholdet ikke bliver skubbet skævt */
+.sheet-x { position: absolute; top: 16px; right: 16px; float: none; margin: 0; }
+dialog.modal .modal-head, dialog.modal form > h2:first-child { padding-right: 48px; }
