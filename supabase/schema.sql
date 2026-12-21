@@ -145,6 +145,10 @@ begin
     execute format('revoke all on public.%I from anon, authenticated', t);
   end loop;
 end $$;
+-- Serveren (service-nøglen) skal kunne læse og skrive alt
+grant usage on schema public to service_role;
+grant select, insert, update, delete on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to service_role;
 
 -- ---------- Realtime: siden opdaterer sig selv, når en agent ændrer noget ----------
 do $$
