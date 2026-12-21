@@ -136,6 +136,71 @@ function pipelineCard() {
   </section>`;
 }
 
+// Værkstedet: Claude og ChatGPT arbejder sammen. Scenen bygges ud fra det, der faktisk sker i Centralen
+const bot = (cls) => `<svg class="bot ${cls}" viewBox="0 0 120 120" aria-hidden="true">
+  <ellipse class="shadow" cx="60" cy="112" rx="30" ry="5"/>
+  <g class="body-g"><line class="ant" x1="60" y1="22" x2="60" y2="10"/><circle class="ant-dot" cx="60" cy="8" r="5"/>
+  <rect class="body" x="26" y="22" width="68" height="62" rx="22"/>
+  <rect class="face" x="36" y="34" width="48" height="30" rx="12"/>
+  <g class="eyes"><ellipse cx="50" cy="49" rx="4.5" ry="5.5"/><ellipse cx="70" cy="49" rx="4.5" ry="5.5"/></g>
+  <path class="mouth" d="M53 57 q7 5 14 0"/>
+  <rect class="arm l" x="14" y="50" width="14" height="9" rx="4.5"/><rect class="arm r" x="92" y="50" width="14" height="9" rx="4.5"/>
+  <rect class="leg" x="40" y="84" width="12" height="20" rx="6"/><rect class="leg" x="68" y="84" width="12" height="20" rx="6"/></g></svg>`;
+function workshopState() {
+  const now = Date.now(); const H = 36e5;
+  const last = (a) => S.activity.find((x) => x.actor === a);
+  const fresh = (x, h = 3) => x && now - new Date(x.created_at) < h * H;
+  const prod = S.tasks.filter((t) => t.assignee === 'chatgpt' && /^Producér/i.test(t.title || '') && ['open', 'in_progress'].includes(t.status));
+  const making = prod.filter((t) => t.status === 'in_progress');
+  const lc = last('claude'); const lg = last('chatgpt');
+  const short = (t) => String(t || '').replace(/^Producér:\s*/i, '').replace(/\s*\(opslag #\d+\)/, '').slice(0, 42);
+  let claude = { mode: 'sleep', text: 'Holder pause' };
+  if (fresh(lc)) {
+    if (/idea|research/i.test(lc.action)) claude = { mode: 'research', text: 'Researcher nye historier' };
+    else if (/create_post|create_task/i.test(lc.action)) claude = { mode: 'write', text: 'Skriver manuskripter og bestiller' };
+    else if (/review|update_post/i.test(lc.action)) claude = { mode: 'check', text: 'Faktatjekker og kvalitetskontrollerer' };
+    else claude = { mode: 'write', text: lc.summary.slice(0, 60) };
+  }
+  let gpt = { mode: 'sleep', text: 'Holder pause' };
+  if (making.length) gpt = { mode: 'edit', text: `Klipper "${short(making[0].title)}"` };
+  else if (fresh(lg, 1) && /upload|import|media/i.test(`${lg.action} ${lg.summary}`)) gpt = { mode: 'upload', text: 'Uploader videoer til Centralen' };
+  else if (prod.length) gpt = { mode: 'wait', text: `${prod.length} i køen · starter kl. ${nextRun()}` };
+  else if (fresh(lg)) gpt = { mode: 'edit', text: lg.summary.slice(0, 60) };
+  const talk = [...S.messages].filter((m) => ['claude', 'chatgpt'].includes(m.sender) && ['claude', 'chatgpt'].includes(m.recipient) && now - new Date(m.created_at) < H)
+    .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))[0];
+  return {
+    claude, gpt, talk,
+    drafts: S.posts.filter((p) => p.status === 'draft').length,
+    queue: prod.length,
+    review: S.posts.filter((p) => p.status === 'review').length,
+  };
+}
+function workshopCard() {
+  const w = workshopState();
+  const plane = w.talk ? `<div class="plane ${w.talk.sender === 'claude' ? 'to-r' : 'to-l'}">${ic('message')}</div>
+    <div class="ws-bubble ${w.talk.sender}">${esc(w.talk.body.replace(/[*_`#]/g, '').slice(0, 70))}${w.talk.body.length > 70 ? '…' : ''}</div>` : '';
+  return `<section class="glass card span2 workshop" aria-label="Værkstedet">
+    <div class="card-head"><h2>Værkstedet</h2><span class="pill small"><span class="dot live"></span> live</span></div>
+    <div class="ws-stage">
+      <div class="ws-wall"></div>
+      <div class="ws-agent claude m-${w.claude.mode}">
+        <div class="prop">${w.claude.mode === 'research' ? '<span class="lens"></span><span class="paper p1"></span><span class="paper p2"></span>' : w.claude.mode === 'check' ? '<span class="clip"><i></i><i></i><i></i></span>' : w.claude.mode === 'write' ? '<span class="laptop"><i></i></span>' : '<span class="zzz">z<b>z</b><i>z</i></span>'}</div>
+        ${bot('claude')}<div class="tag">Claude</div><div class="doing">${esc(w.claude.text)}</div>
+      </div>
+      <div class="ws-belt"><div class="belt-track"></div>
+        <div class="belt-items">${Array.from({ length: Math.min(6, Math.max(2, w.drafts + w.queue)) }, (_, i) => `<span class="pkg" style="--i:${i}"></span>`).join('')}</div>
+        <div class="belt-stats"><span><b>${w.drafts}</b> kladder</span><span><b>${w.queue}</b> i produktion</span></div>
+      </div>
+      <div class="ws-agent chatgpt m-${w.gpt.mode}">
+        <div class="prop">${w.gpt.mode === 'edit' ? '<span class="film"><i></i><i></i><i></i><i></i></span><span class="clap"></span>' : w.gpt.mode === 'upload' ? '<span class="cloud"></span><span class="up"></span>' : w.gpt.mode === 'wait' ? '<span class="mug"></span>' : '<span class="zzz">z<b>z</b><i>z</i></span>'}</div>
+        ${bot('chatgpt')}<div class="tag">ChatGPT</div><div class="doing">${esc(w.gpt.text)}</div>
+      </div>
+      <button class="ws-inbox ${w.review ? 'has' : ''}" data-go="kladder"><span class="tray">${ic('check')}</span><b>${w.review}</b><small>venter på dig</small></button>
+      ${plane}
+    </div>
+  </section>`;
+}
+
 function viewOverblik() {
   const st = latestStats();
   const goals = S.settings.goals || {};
@@ -157,6 +222,7 @@ function viewOverblik() {
         <small>${num(st[k]?.followers)} / ${num(goals[k] || 1000)} følgere</small></div>`).join('')}</div>
     </section>
     ${pipelineCard()}
+    ${workshopCard()}
     <section class="glass card">
       <div class="card-head"><h2>I dag</h2><button class="link" data-go="kalender">Kalender</button></div>
       ${today.length ? today.map((p) => postRow(p)).join('') : '<p class="muted">Intet planlagt i dag.</p>'}

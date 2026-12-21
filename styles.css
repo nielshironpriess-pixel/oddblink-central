@@ -543,3 +543,87 @@ dialog.modal .modal-head, dialog.modal form > h2:first-child { padding-right: 48
   .pipeline .pipe-day { grid-template-columns: 1fr; gap: 6px; }
   .pipeline .pipe-cells { grid-template-columns: repeat(2, 1fr); }
 }
+/* Værkstedet */
+.workshop .ws-stage { position: relative; height: 250px; border-radius: 20px; overflow: hidden; background: linear-gradient(180deg, #fff6f3 0%, #fbe9e6 62%, #e9d2cd 62%, #e2c6c0 100%); }
+.ws-wall { position: absolute; inset: 0 0 38% 0; background-image: radial-gradient(rgba(230,1,19,.07) 1.5px, transparent 1.6px); background-size: 18px 18px; }
+.ws-agent { position: absolute; bottom: 18px; width: 120px; text-align: center; z-index: 2; }
+.ws-agent.claude { left: 4%; } .ws-agent.chatgpt { right: 22%; }
+.ws-agent .tag { font-weight: 800; font-size: 13px; margin-top: -4px; }
+.ws-agent .doing { position: absolute; bottom: 186px; left: 50%; transform: translateX(-50%); width: 150px; font-size: 11.5px; line-height: 1.25; background: #fff; border-radius: 12px; padding: 6px 8px; box-shadow: 0 4px 14px rgba(0,0,0,.08); }
+.ws-agent .doing::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 10px; height: 10px; background: #fff; transform: translateX(-50%) rotate(45deg); }
+.bot { width: 110px; height: 110px; display: block; margin: 0 auto; overflow: visible; }
+.bot .shadow { fill: rgba(0,0,0,.12); }
+.bot .body { fill: var(--c); } .bot .arm, .bot .leg { fill: var(--c2); }
+.bot .face { fill: #1a0f10; } .bot .eyes ellipse { fill: #fff; } .bot .mouth { stroke: #fff; stroke-width: 3; fill: none; stroke-linecap: round; }
+.bot .ant { stroke: var(--c2); stroke-width: 4; stroke-linecap: round; } .bot .ant-dot { fill: var(--c2); }
+.bot.claude { --c: #e07a52; --c2: #b8512f; } .bot.chatgpt { --c: #2a2a2a; --c2: #10a37f; }
+.bot .body-g { transform-origin: 60px 104px; animation: ws-bob 1.6s ease-in-out infinite; }
+.bot .eyes { transform-origin: 60px 49px; animation: ws-blink 4s infinite; }
+.bot.chatgpt .eyes { animation-delay: 1.3s; } .bot.chatgpt .body-g { animation-delay: .4s; }
+.bot .ant-dot { animation: ws-glow 1.2s ease-in-out infinite alternate; }
+.m-write .bot .arm, .m-edit .bot .arm { animation: ws-type .25s ease-in-out infinite alternate; }
+.m-write .bot .arm.r, .m-edit .bot .arm.r { animation-delay: .12s; }
+.m-research .bot .arm.r { transform-origin: 92px 54px; animation: ws-wave 1.4s ease-in-out infinite; }
+.m-check .bot .arm.l { transform-origin: 28px 54px; animation: ws-tick 1s ease-in-out infinite; }
+.m-sleep .bot .body-g { animation-duration: 3.2s; } .m-sleep .bot .eyes { transform: scaleY(.15); animation: none; }
+.ws-agent .prop { position: absolute; left: 50%; bottom: 128px; transform: translateX(-50%); height: 34px; width: 100px; }
+.prop .lens { position: absolute; left: 58px; top: 0; width: 22px; height: 22px; border: 4px solid #1a0f10; border-radius: 50%; animation: ws-scan 2s ease-in-out infinite; }
+.prop .lens::after { content: ""; position: absolute; right: -10px; bottom: -8px; width: 10px; height: 4px; background: #1a0f10; transform: rotate(45deg); }
+.prop .paper { position: absolute; width: 18px; height: 22px; background: #fff; border: 1px solid #e6d6d3; border-radius: 3px; animation: ws-float 2.4s ease-in-out infinite; }
+.prop .p1 { left: 10px; top: 4px; } .prop .p2 { left: 32px; top: -4px; animation-delay: .8s; }
+.prop .laptop { position: absolute; left: 30px; top: 4px; width: 40px; height: 26px; background: #1a0f10; border-radius: 4px; }
+.prop .laptop i { position: absolute; left: 5px; top: 5px; width: 30px; height: 3px; background: #ff4d4d; box-shadow: 0 6px 0 #fff, 0 12px 0 #fff; animation: ws-lines 1s steps(3) infinite; transform-origin: left; }
+.prop .clip { position: absolute; left: 30px; top: -2px; width: 30px; height: 36px; background: #fff; border: 3px solid #8a5a3c; border-radius: 4px; }
+.prop .clip i { display: block; height: 3px; margin: 6px 4px 0 12px; background: #1f7a45; position: relative; animation: ws-check 2.4s infinite; }
+.prop .clip i::before { content: "✓"; position: absolute; left: -10px; top: -6px; font-size: 10px; color: #1f7a45; font-weight: 900; }
+.prop .clip i:nth-child(2) { animation-delay: .6s; } .prop .clip i:nth-child(3) { animation-delay: 1.2s; }
+.prop .film { position: absolute; left: 0; top: 6px; width: 100px; height: 20px; overflow: hidden; display: flex; gap: 4px; }
+.prop .film i { flex: 0 0 22px; height: 20px; background: #1a0f10; border: 3px dashed #fff; border-left: 0; border-right: 0; animation: ws-roll 1.2s linear infinite; }
+.prop .clap { position: absolute; left: 38px; top: -18px; width: 24px; height: 14px; background: repeating-linear-gradient(135deg, #1a0f10 0 5px, #fff 5px 10px); transform-origin: left bottom; animation: ws-clap 1.6s ease-in-out infinite; }
+.prop .cloud { position: absolute; left: 34px; top: -6px; width: 34px; height: 18px; background: #fff; border-radius: 12px; box-shadow: 0 2px 6px rgba(0,0,0,.1); }
+.prop .up { position: absolute; left: 47px; top: 20px; width: 8px; height: 12px; background: #10a37f; border-radius: 2px; animation: ws-up 1s ease-in infinite; }
+.prop .mug { position: absolute; left: 40px; top: 8px; width: 20px; height: 22px; background: #fff; border: 3px solid #1a0f10; border-radius: 0 0 6px 6px; }
+.prop .mug::before { content: ""; position: absolute; left: 3px; top: -14px; width: 3px; height: 10px; background: rgba(0,0,0,.2); border-radius: 3px; box-shadow: 6px 2px 0 rgba(0,0,0,.15); animation: ws-steam 1.8s ease-in-out infinite; }
+.zzz { position: absolute; left: 60px; top: -4px; font-weight: 900; color: #b9a7a4; font-size: 14px; }
+.zzz b, .zzz i { position: absolute; font-style: normal; animation: ws-z 2.4s ease-in infinite; } .zzz b { left: 10px; top: -10px; animation-delay: .8s; } .zzz i { left: 20px; top: -20px; animation-delay: 1.6s; }
+.ws-belt { position: absolute; left: 25%; right: 46%; bottom: 52px; height: 60px; z-index: 1; }
+.belt-track { position: absolute; left: 0; right: 0; bottom: 0; height: 14px; border-radius: 8px; background: repeating-linear-gradient(90deg, #3a2a28 0 10px, #4b3633 10px 20px); background-size: 40px 14px; animation: ws-belt 1s linear infinite; }
+.belt-items { position: absolute; left: 0; right: 0; bottom: 14px; height: 24px; overflow: hidden; }
+.pkg { position: absolute; bottom: 0; left: -24px; width: 20px; height: 22px; border-radius: 4px; background: linear-gradient(#fff, #f2e3e0); border: 2px solid #e60113; animation: ws-move 6s linear infinite; animation-delay: calc(var(--i) * -1s); }
+.belt-stats { position: absolute; left: 0; right: 0; bottom: -24px; display: flex; justify-content: space-between; font-size: 11px; color: #6b5856; }
+.ws-inbox { position: absolute; right: 3%; bottom: 30px; width: 92px; border: 0; background: #fff; border-radius: 16px; padding: 10px 6px; display: flex; flex-direction: column; align-items: center; gap: 2px; box-shadow: 0 6px 18px rgba(0,0,0,.08); cursor: pointer; font: inherit; color: inherit; z-index: 2; }
+.ws-inbox .tray { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: rgba(46,160,90,.12); color: #1f7a45; }
+.ws-inbox.has .tray { background: #e60113; color: #fff; animation: ws-ping 1.6s ease-in-out infinite; }
+.ws-inbox b { font-size: 20px; } .ws-inbox small { font-size: 11px; color: #6b5856; }
+.plane { position: absolute; top: 26px; left: 18%; color: #e60113; z-index: 3; animation: ws-fly-r 3.5s ease-in-out infinite; }
+.plane.to-l { animation-name: ws-fly-l; }
+.ws-bubble { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); max-width: 46%; font-size: 11px; background: #1a0f10; color: #fff; border-radius: 10px; padding: 5px 8px; z-index: 3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .92; }
+@keyframes ws-bob { 50% { transform: translateY(-4px); } }
+@keyframes ws-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+@keyframes ws-glow { to { opacity: .4; } }
+@keyframes ws-type { to { transform: translateY(-4px); } }
+@keyframes ws-wave { 50% { transform: rotate(-35deg); } }
+@keyframes ws-tick { 50% { transform: rotate(30deg); } }
+@keyframes ws-scan { 50% { transform: translateX(-30px); } }
+@keyframes ws-float { 50% { transform: translateY(-6px) rotate(-6deg); } }
+@keyframes ws-lines { from { transform: scaleX(.3); } to { transform: scaleX(1); } }
+@keyframes ws-check { 0% { transform: scaleX(0); transform-origin: left; } 30%, 100% { transform: scaleX(1); transform-origin: left; } }
+@keyframes ws-roll { to { transform: translateX(-26px); } }
+@keyframes ws-clap { 0%, 70%, 100% { transform: rotate(0); } 80% { transform: rotate(-25deg); } }
+@keyframes ws-up { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-22px); opacity: 0; } }
+@keyframes ws-steam { 50% { transform: translateY(-4px); opacity: .4; } }
+@keyframes ws-z { from { opacity: 0; transform: translate(0, 4px); } 40% { opacity: 1; } to { opacity: 0; transform: translate(6px, -10px); } }
+@keyframes ws-belt { to { background-position: 40px 0; } }
+@keyframes ws-move { to { left: 100%; } }
+@keyframes ws-ping { 50% { transform: scale(1.12); } }
+@keyframes ws-fly-r { 0% { left: 14%; transform: translateY(0) rotate(0); opacity: 0; } 10% { opacity: 1; } 50% { transform: translateY(-14px) rotate(8deg); } 90% { opacity: 1; } 100% { left: 66%; transform: translateY(0); opacity: 0; } }
+@keyframes ws-fly-l { 0% { left: 66%; transform: translateY(0) scaleX(-1); opacity: 0; } 10% { opacity: 1; } 50% { transform: translateY(-14px) scaleX(-1); } 90% { opacity: 1; } 100% { left: 14%; transform: translateY(0) scaleX(-1); opacity: 0; } }
+@media (max-width: 900px) {
+  .workshop .ws-stage { height: 270px; }
+  .ws-agent { width: 96px; } .bot { width: 86px; height: 86px; }
+  .ws-agent.claude { left: 1%; } .ws-agent.chatgpt { right: 26%; }
+  .ws-agent .prop { bottom: 104px; } .ws-agent .doing { bottom: 150px; width: 112px; font-size: 10.5px; }
+  .ws-belt { left: 27%; right: 50%; bottom: 46px; } .belt-stats { flex-direction: column; bottom: -34px; align-items: center; }
+  .ws-inbox { width: 76px; right: 1%; } .ws-bubble, .belt-stats { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .workshop * { animation: none !important; } }
