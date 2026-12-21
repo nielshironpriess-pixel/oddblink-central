@@ -1,6 +1,6 @@
 // MCP-server (Streamable HTTP, uden sessioner): Claude og ChatGPT forbinder sig til /mcp med OAuth
 // og får de samme værktøjer til at læse og ændre OddBlink Central. Alt, de ændrer, skrives i agent-loggen.
-import { db, body, bearer, baseUrl, cors, sha256, clip, today, actorOf } from './_lib.js';
+import { db, body, bearer, baseUrl, cors, sha256, clip, today, actorOf, signedUpload, randomToken } from './_lib.js';
 import { notify, postNotice, statsNotices, who } from './_push.js';
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
@@ -80,6 +80,8 @@ export const TOOLS = [
   { name: 'list_messages', title: 'Læs beskeder', readOnly: false,
     description: 'Læs beskeder fra priess (og den anden agent) til dig. Standard: kun ulæste; de markeres som læst. Svar med send_message.',
     inputSchema: { type: 'object', properties: { include_read: { type: 'boolean', description: 'Tag også læste beskeder med (seneste samtale)' }, limit: int('Maks antal (standard 30)') } } },
+  { name: 'get_upload_link', title: 'Få et upload-link til en video', description: 'Lav et link, du kan uploade den færdige video (mp4/mov) til, så priess kan se den direkte i opslaget i Centralen og godkende den. Upload filen med HTTP PUT til upload_url (fx: curl -X PUT -H "Content-Type: video/mp4" --data-binary @video.mp4 "<upload_url>"). Når post_id er givet, sættes media_url på opslaget til public_url med det samme. Kan du ikke uploade selv, så læg i stedet et offentligt link (fx Google Drive, delt med "alle med linket") i media_url med update_post.',
+    inputSchema: { type: 'object', properties: { post_id: int('Opslaget, videoen hører til'), filename: str('Filnavn, fx airbnb-short.mp4') }, required: ['filename'] } },
   { name: 'send_message', title: 'Send besked', description: 'Skriv til priess i Centralens beskeder (eller til den anden agent). Brug reply_to med id på den besked, du svarer på.',
     inputSchema: { type: 'object', properties: { body: str('Beskeden'), to: str('Modtager (standard priess)', { enum: ['priess', 'claude', 'chatgpt'] }), reply_to: int('Id på beskeden, du svarer på') }, required: ['body'] } },
 ];
@@ -261,6 +263,18 @@ export const HANDLERS = {
     for (const m of unread) await q.patch(`messages?id=eq.${m.id}`, { read_by: [...(m.read_by || []), actor] }).catch(() => {});
     const shown = a.include_read ? all : unread;
     return { messages: shown.map(({ read_by, ...m }) => m), unread: unread.length };
+  },
+
+  async get_upload_link(q, a, actor) {
+    const ext = (String(a.filename || '').match(/\.(mp4|mov|m4v|webm|jpg|jpeg|png)$/i)?.[1] || 'mp4').toLowerCase();
+    const path = `${today()}/${a.post_id ? `post-${Math.trunc(a.post_id)}-` : ''}${randomToken(8)}.${ext}`;
+    const link = await signedUpload(path);
+    if (a.post_id) {
+      const p = await q.patch(`posts?id=eq.${Math.trunc(a.post_id)}`, { media_url: link.public_url, updated_by: actor, updated_at: new Date().toISOString() });
+      if (!p) throw new Error('Opslaget findes ikke');
+      await log(q, actor, 'upload_link', `Upload-link til video på "${p.title}"`, 'post', p.id);
+    }
+    return { ...link, how: 'PUT filen til upload_url inden for 2 timer. Content-Type: video/mp4 (eller video/quicktime for .mov).' };
   },
 
   async send_message(q, a, actor) {

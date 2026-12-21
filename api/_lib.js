@@ -70,3 +70,13 @@ export function actorOf(clientName) {
   if (n.includes('chatgpt') || n.includes('openai')) return 'chatgpt';
   return clip(n.replace(/[^a-z0-9 _-]/g, '').trim() || 'agent', 40);
 }
+
+// Et engangs-link, som en agent kan uploade en videofil til (Supabase Storage, bøtten "media"), plus den offentlige adresse
+export async function signedUpload(path) {
+  const svc = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '');
+  const h = { apikey: svc, ...(svc.startsWith('sb_') ? {} : { Authorization: `Bearer ${svc}` }), 'Content-Type': 'application/json' };
+  const r = await fetch(`${URL_}/storage/v1/object/upload/sign/media/${path}`, { method: 'POST', headers: h, body: '{}' });
+  if (!r.ok) throw new Error(`Storage ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  const { url } = await r.json();
+  return { upload_url: `${URL_}/storage/v1${url}`, public_url: `${URL_}/storage/v1/object/public/media/${path}` };
+}
