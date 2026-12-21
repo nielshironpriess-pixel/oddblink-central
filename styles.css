@@ -523,3 +523,4 @@ dialog.modal .modal-head, dialog.modal form > h2:first-child { padding-right: 48
   main, .topbar { -webkit-user-select: none; user-select: none; }
   input, textarea, select { -webkit-user-select: text; user-select: text; }
 }
+.media .drive-open { position: absolute; left: 10px; bottom: 10px; }

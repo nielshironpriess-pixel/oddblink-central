@@ -474,7 +474,7 @@ function mediaEmbed(url) {
   const yt = u.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,})/);
   if (yt) return `<iframe src="https://www.youtube-nocookie.com/embed/${yt[1]}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`;
   const drive = u.match(/drive\.google\.com\/file\/d\/([\w-]+)/);
-  if (drive) return `<iframe src="https://drive.google.com/file/d/${drive[1]}/preview" allow="autoplay" allowfullscreen></iframe>`;
+  if (drive) return `<iframe src="https://drive.google.com/file/d/${drive[1]}/preview" allow="autoplay" allowfullscreen></iframe><a class="btn small drive-open" href="https://drive.google.com/file/d/${drive[1]}/view" target="_blank" rel="noopener">${ic('play')} Åbn i Google Drev</a>`;
   if (/\.(jpe?g|png|webp|gif)(\?|$)/i.test(u)) return `<img src="${u}" alt="">`;
   if (/\.(mp4|mov|webm|m4v)(\?|$)/i.test(u) || u.startsWith('blob:') || u.includes('/storage/v1/object/')) return `<video src="${u}" controls playsinline preload="metadata"></video>`;
   return `<a class="btn" href="${u}" target="_blank" rel="noopener">${ic('play')} Åbn videoen</a>`;
