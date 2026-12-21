@@ -1,5 +1,6 @@
 // OddBlink Central: én side med faner. Alt hentes én gang og holdes opdateret via realtime,
 // så det, Claude og ChatGPT laver gennem MCP, dukker op med det samme.
+import { ic } from './icons.js';
 import { makeBackend } from './data.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -22,12 +23,12 @@ const ago = (iso) => {
 };
 
 const PLATFORMS = {
-  youtube_shorts: { name: 'YouTube Shorts', icon: '▶', cls: 'yt' },
-  tiktok: { name: 'TikTok', icon: '♪', cls: 'tt' },
-  instagram_feed: { name: 'Instagram-opslag', icon: '◎', cls: 'ig' },
-  instagram_reel: { name: 'Instagram Reel', icon: '◎', cls: 'ig' },
-  instagram_story: { name: 'Instagram Story', icon: '◎', cls: 'ig' },
-  youtube_long: { name: 'YouTube · lang', icon: '▶', cls: 'yt' },
+  youtube_shorts: { name: 'YouTube Shorts', icon: ic('play'), cls: 'yt' },
+  tiktok: { name: 'TikTok', icon: ic('note'), cls: 'tt' },
+  instagram_feed: { name: 'Instagram-opslag', icon: ic('camera'), cls: 'ig' },
+  instagram_reel: { name: 'Instagram Reel', icon: ic('camera'), cls: 'ig' },
+  instagram_story: { name: 'Instagram Story', icon: ic('camera'), cls: 'ig' },
+  youtube_long: { name: 'YouTube · lang', icon: ic('play'), cls: 'yt' },
 };
 const TARGETS = ['youtube_shorts', 'tiktok', 'instagram_feed', 'youtube_long'];
 const CHANNELS = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram' };
@@ -35,12 +36,14 @@ const CHANNEL_OF = { youtube_shorts: 'youtube', youtube_long: 'youtube', tiktok:
 const POST_STATUS = { draft: 'Kladde', review: 'Til gennemsyn', approved: 'Godkendt', scheduled: 'Planlagt', published: 'Udgivet', rejected: 'Droppet' };
 const IDEA_STATUS = { new: 'Ny', approved: 'Godkendt', in_production: 'I produktion', used: 'Brugt', rejected: 'Droppet' };
 const TASK_STATUS = { open: 'Åben', in_progress: 'I gang', done: 'Færdig', blocked: 'Blokeret' };
-const ACTORS = { claude: { name: 'Claude', cls: 'claude', icon: '✳' }, chatgpt: { name: 'ChatGPT', cls: 'chatgpt', icon: '◍' }, priess: { name: 'Dig', cls: 'me', icon: '●' } };
-const actor = (a) => ACTORS[a] || { name: a, cls: 'other', icon: '•' };
+const ACTORS = { claude: { name: 'Claude', cls: 'claude', icon: ic('claude') }, chatgpt: { name: 'ChatGPT', cls: 'chatgpt', icon: ic('chatgpt') }, priess: { name: 'Dig', cls: 'me', icon: ic('me') } };
+const actor = (a) => ACTORS[a] || { name: a, cls: 'other', icon: ic('dot') };
 const TABS = [
-  ['overblik', 'Overblik', '▦'], ['kalender', 'Kalender', '▤'], ['kladder', 'Kladder', '▷'], ['ideer', 'Idébank', '✦'],
-  ['statistik', 'Statistik', '▮'], ['strategi', 'Mål & strategi', '◎'], ['agenter', 'Agenter', '⚡'], ['beskeder', 'Beskeder', '✉'],
+  ['overblik', 'Overblik', ic('home')], ['kalender', 'Kalender', ic('calendar')], ['kladder', 'Kladder', ic('drafts')], ['ideer', 'Idébank', ic('idea')],
+  ['statistik', 'Statistik', ic('chart')], ['strategi', 'Mål & strategi', ic('target')], ['agenter', 'Agenter', ic('zap')], ['beskeder', 'Beskeder', ic('message')],
 ];
+// På telefonen ligger disse under "Mere", så menuen i bunden har fem faste knapper
+const MORE = ['ideer', 'statistik', 'strategi', 'agenter'];
 // Projekterne hvor du taler med agenterne direkte
 const PROJECT_LINKS = {
   claude: 'https://claude.ai/code/project/chan_01TuKcauH192ZFjn3fMqQSXt',
@@ -71,7 +74,7 @@ function latestStats() {
 const scheduledOn = (key) => S.posts.filter((p) => p.scheduled_at && dayKey(p.scheduled_at) === key && p.status !== 'rejected').sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at));
 
 function statusChip(st, map = POST_STATUS) { return `<span class="chip st-${esc(st)}">${esc(map[st] || st)}</span>`; }
-function plat(p) { const x = PLATFORMS[p] || { name: p, icon: '•', cls: '' }; return `<span class="plat ${x.cls}"><i>${x.icon}</i>${esc(x.name)}</span>`; }
+function plat(p) { const x = PLATFORMS[p] || { name: p, icon: ic('dot'), cls: '' }; return `<span class="plat ${x.cls}"><i>${x.icon}</i>${esc(x.name)}</span>`; }
 function who(a) { const x = actor(a); return `<span class="who ${x.cls}"><i>${x.icon}</i>${esc(x.name)}</span>`; }
 
 // ---------- visninger ----------
@@ -81,9 +84,9 @@ function header(title) {
   return `<div class="page-head">
     <div><div class="eyebrow">${esc(dateLong(new Date().toISOString()).toUpperCase())}</div><h1>${esc(title)}</h1></div>
     <div class="head-pills">
-      <span class="pill">◷ ${last ? `Sidst: ${esc(actor(last.actor).name)} ${esc(ago(last.created_at))}` : 'Ingen aktivitet endnu'}</span>
+      <span class="pill">${ic('clock')} ${last ? `Sidst: ${esc(actor(last.actor).name)} ${esc(ago(last.created_at))}` : 'Ingen aktivitet endnu'}</span>
       <button class="pill" data-go="kladder">Til gennemsyn · ${queue}</button>
-      <button class="pill accent" data-act="new-idea">✦ Ny idé</button>
+      <button class="pill accent" data-act="new-idea">${ic('plus')} Ny idé</button>
     </div></div>`;
 }
 
@@ -108,7 +111,7 @@ function viewOverblik() {
   <div class="grid">
     <section class="glass card span2 hero">
       <span class="hero-arc" aria-hidden="true"></span><img class="hero-bird" src="assets/bird.png" alt="" aria-hidden="true">
-      <div class="label">◉ SAMLEDE VISNINGER</div><div class="big">${num(totalViews || published.reduce((a, p) => a + p.views, 0))}</div>
+      <div class="label">${ic('eye')} SAMLEDE VISNINGER</div><div class="big">${num(totalViews || published.reduce((a, p) => a + p.views, 0))}</div>
       <div class="muted">${published.length} opslag på tværs af 3 kanaler</div>
       <div class="channels">${Object.entries(CHANNELS).map(([k, n]) => `<div class="ch"><b>${n}</b><span>${num(st[k]?.views)} visninger</span>
         <div class="bar"><i style="width:${Math.min(100, ((st[k]?.followers || 0) / (goals[k] || 1000)) * 100)}%"></i></div>
@@ -160,7 +163,7 @@ function viewKladder() {
     return `<section class="glass card"><div class="card-head"><h2>${esc(POST_STATUS[g])}</h2><span class="muted small">${list.length}</span></div>
       ${list.slice(0, g === 'published' ? 30 : 100).map((p) => `<button class="row-item" data-post="${p.id}">
         <span class="grow"><b>${esc(p.title || '(uden titel)')}</b><small>${plat(p.platform)} · ${p.scheduled_at ? `${esc(dateShort(p.scheduled_at))} ${esc(time(p.scheduled_at))}` : 'intet tidspunkt'} · sidst ${who(p.updated_by)}</small>
-        ${p.review ? `<small class="review-line">✓ ${esc(p.review.slice(0, 140))}</small>` : ''}</span>
+        ${p.review ? `<small class="review-line">${ic('check')} ${esc(p.review.slice(0, 140))}</small>` : ''}</span>
         ${g === 'review' ? '<span class="chip st-review">Godkend?</span>' : ''}</button>`).join('')}</section>`;
   }).join('')}`;
 }
@@ -168,7 +171,7 @@ function viewKladder() {
 function viewIdeer() {
   const order = ['new', 'approved', 'in_production', 'used', 'rejected'];
   return `${header('Idébank')}
-  <div class="toolbar"><button class="btn primary" data-act="new-idea">✦ Ny idé</button></div>
+  <div class="toolbar"><button class="btn primary" data-act="new-idea">${ic('plus')} Ny idé</button></div>
   ${order.map((g) => {
     const list = S.ideas.filter((i) => i.status === g);
     if (!list.length) return '';
@@ -231,7 +234,7 @@ function viewAgenter() {
     <section class="glass card">
       <div class="card-head"><h2>Opslag pr. dag</h2><span class="label">DAGLIGT</span></div>
       ${TARGETS.map((k) => `<div class="stepper">${plat(k)}<span class="grow"></span>
-        <button class="round" data-target="${k}" data-d="-1" ${!(t[k] > 0) ? 'disabled' : ''} aria-label="Færre">−</button><b>${Number(t[k] || 0)}</b>
+        <button class="round" data-target="${k}" data-d="-1" ${!(t[k] > 0) ? 'disabled' : ''} aria-label="Færre">${ic('minus')}</button><b>${Number(t[k] || 0)}</b>
         <button class="round" data-target="${k}" data-d="1" aria-label="Flere">+</button></div>`).join('')}
       <p class="muted small">Agenterne læser dagsmålene, hver gang de starter. 0 stopper nye opslag i formatet.</p>
     </section>
@@ -277,24 +280,24 @@ function viewBeskeder() {
       ${mine ? '' : `<span class="avatar ${a.cls}">${a.icon}</span>`}
       <div class="bubble"><div class="msg-meta">${mine ? `til ${esc(TO_NAMES[m.recipient] || m.recipient)}` : `${esc(a.name)}`} · ${esc(time(m.created_at))}${dayKey(m.created_at) !== todayKey() ? ` · ${esc(dateShort(m.created_at))}` : ''}</div>
       <div class="msg-body">${esc(m.body)}</div>
-      ${mine ? `<div class="msg-read">${readers.length ? `✓ Læst af ${esc(readers.join(' og '))}` : 'Venter på at blive læst'}</div>` : ''}</div></div>`;
+      ${mine ? `<div class="msg-read">${readers.length ? `${ic('check')} Læst af ${esc(readers.join(' og '))}` : 'Venter på at blive læst'}</div>` : ''}</div></div>`;
   };
   return `${header('Beskeder')}
   <div class="chat-layout">
     <section class="glass card chat">
       <div class="seg" role="tablist">${Object.entries(TO_NAMES).map(([k, n]) => `<button class="seg-btn ${S.to === k ? 'on' : ''}" data-to="${k}">${k === 'both' ? 'Begge' : `${actor(k).icon} ${n}`}</button>`).join('')}</div>
-      <div class="thread" id="thread">${shown.length || S.typing.size ? shown.map(bubble).join('') + [...S.typing].map((a) => `<div class="msg ${actor(a).cls} typing"><span class="avatar ${actor(a).cls}">${actor(a).icon}</span><div class="bubble"><div class="msg-meta">${esc(actor(a).name)} skriver</div><span class="dots"><i></i><i></i><i></i></span></div></div>`).join('') : `<div class="empty"><div class="empty-ico">✉</div><p>Skriv den første besked til ${esc(TO_NAMES[S.to])}.</p></div>`}</div>
+      <div class="thread" id="thread">${shown.length || S.typing.size ? shown.map(bubble).join('') + [...S.typing].map((a) => `<div class="msg ${actor(a).cls} typing"><span class="avatar ${actor(a).cls}">${actor(a).icon}</span><div class="bubble"><div class="msg-meta">${esc(actor(a).name)} skriver</div><span class="dots"><i></i><i></i><i></i></span></div></div>`).join('') : `<div class="empty"><div class="empty-ico">${ic('message')}</div><p>Skriv den første besked til ${esc(TO_NAMES[S.to])}.</p></div>`}</div>
       <form class="composer" id="composer">
         <textarea id="draft" name="body" rows="1" placeholder="Skriv til ${esc(TO_NAMES[S.to])} …" required>${esc(S.draft)}</textarea>
-        <button class="send" aria-label="Send">↑</button>
+        <button class="send" aria-label="Send">${ic('up')}</button>
       </form>
     </section>
     <aside class="stack">
       <section class="glass card">
         <h2>Tal med dem direkte</h2>
         <p class="muted small">Begge har et projekt, der hedder oddblink. Der kan du skrive til dem og få svar med det samme.</p>
-        <a class="btn project claude" href="${PROJECT_LINKS.claude}" target="_blank" rel="noopener">✳ Åbn oddblink i Claude</a>
-        <a class="btn project chatgpt" href="${PROJECT_LINKS.chatgpt}" target="_blank" rel="noopener">◍ Åbn oddblink i ChatGPT</a>
+        <a class="btn project claude" href="${PROJECT_LINKS.claude}" target="_blank" rel="noopener">${ic('claude')} Åbn oddblink i Claude</a>
+        <a class="btn project chatgpt" href="${PROJECT_LINKS.chatgpt}" target="_blank" rel="noopener">${ic('chatgpt')} Åbn oddblink i ChatGPT</a>
       </section>
       <section class="glass card">
         <h2>Hvornår svarer de?</h2>
@@ -320,11 +323,11 @@ function render() {
   const sideStats = latestStats();
   $('#app').innerHTML = `<header class="glass topbar">
       <div class="brand"><img src="assets/logo-192.png" class="logo" alt="" width="36" height="36"><span>ODD<b>BLINK</b></span>${api.mode === 'demo' ? '<span class="chip">demo</span>' : ''}</div>
-      <nav><span class="tab-ind" aria-hidden="true"></span>${TABS.map(([k, n, i]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-go="${k}"><i>${i}</i>${n}${k === 'beskeder' && unread ? `<span class="badge">${unread}</span>` : ''}</button>`).join('')}</nav>
-      <div class="side-channels"><div class="label">KANALER</div>${Object.entries(CHANNELS).map(([k, n]) => `<button class="side-ch" data-go="statistik"><span class="plat ${{ youtube: 'yt', tiktok: 'tt', instagram: 'ig' }[k]}"><i>${{ youtube: '▶', tiktok: '♪', instagram: '◎' }[k]}</i>${n}</span><small>${num(sideStats[k]?.followers)}</small></button>`).join('')}</div>
+      <nav><span class="tab-ind" aria-hidden="true"></span>${TABS.map(([k, n, i]) => `<button class="tab ${MORE.includes(k) ? 'extra' : ''} ${S.tab === k ? 'on' : ''}" data-go="${k}"><i>${i}</i>${n}${k === 'beskeder' && unread ? `<span class="badge">${unread}</span>` : ''}</button>`).join('')}<button class="tab more ${MORE.includes(S.tab) ? 'on' : ''}" data-act="more"><i>${ic('more')}</i>${MORE.includes(S.tab) ? esc(TABS.find((t) => t[0] === S.tab)[1].split(' ')[0]) : 'Mere'}</button></nav>
+      <div class="side-channels"><div class="label">KANALER</div>${Object.entries(CHANNELS).map(([k, n]) => `<button class="side-ch" data-go="statistik"><span class="plat ${{ youtube: 'yt', tiktok: 'tt', instagram: 'ig' }[k]}"><i>${{ youtube: ic('play'), tiktok: ic('note'), instagram: ic('camera') }[k]}</i>${n}</span><small>${num(sideStats[k]?.followers)}</small></button>`).join('')}</div>
       <div class="side-foot">
-        <button class="icon-btn bell ${S.push ? 'on' : ''}" data-act="push" aria-label="Notifikationer" title="${S.push ? 'Notifikationer er slået til' : 'Slå notifikationer til'}"><span>${S.push ? '🔔' : '🔕'}</span></button>
-        <button class="icon-btn" data-act="refresh" aria-label="Opdater" title="Opdater"><span>↻</span></button>
+        <button class="icon-btn bell ${S.push ? 'on' : ''}" data-act="push" aria-label="Notifikationer" title="${S.push ? 'Notifikationer er slået til' : 'Slå notifikationer til'}">${ic(S.push ? 'bell' : 'bellOff')}</button>
+        <button class="icon-btn" data-act="refresh" aria-label="Opdater" title="Opdater">${ic('refresh')}</button>
         <button class="link small" data-act="logout">Log ud</button>
       </div>
     </header>
@@ -347,7 +350,7 @@ function render() {
 
 // Den glidende "pille" under den valgte fane: start hvor den var, og glid hen til den nye
 function placeIndicator(prev, navPrev) {
-  const ind = $('.tab-ind'); const on = $('.tab.on'); const nav = $('.topbar nav');
+  const ind = $('.tab-ind'); const on = [...document.querySelectorAll('.tab.on')].find((t) => t.offsetParent); const nav = $('.topbar nav');
   if (!ind || !on || !nav) return;
   const n = nav.getBoundingClientRect(); const r = on.getBoundingClientRect();
   const to = `translate(${r.left - n.left + nav.scrollLeft}px, ${r.top - n.top}px)`;
@@ -363,7 +366,7 @@ function placeIndicator(prev, navPrev) {
 }
 // Telefon: rul menuen i bunden, så den valgte fane står i midten
 function centerTab(nav) {
-  const on = $('.tab.on');
+  const on = [...document.querySelectorAll('.tab.on')].find((t) => t.offsetParent);
   if (!nav || !on || nav.scrollWidth <= nav.clientWidth) return;
   const left = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
   nav.scrollTo({ left: Math.max(0, left), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -391,9 +394,30 @@ async function refresh(btn) {
 function modal(html, onSubmit) {
   const d = document.createElement('dialog');
   d.className = 'glass modal';
-  d.innerHTML = `<form method="dialog" class="stack">${html}</form>`;
+  d.innerHTML = `<div class="sheet-grab" aria-hidden="true"></div><button class="sheet-x" type="button" aria-label="Luk">${ic('close')}</button><form method="dialog" class="stack">${html}</form>`;
   document.body.append(d);
-  d.addEventListener('close', () => d.remove());
+  document.documentElement.classList.add('sheet-open');
+  d.addEventListener('close', () => { d.remove(); if (!document.querySelector('dialog[open]')) document.documentElement.classList.remove('sheet-open'); });
+  d.querySelector('.sheet-x').addEventListener('click', () => d.close());
+  // tryk uden for arket lukker det
+  d.addEventListener('pointerdown', (e) => {
+    if (e.target !== d) return;
+    const r = d.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
+  });
+  // træk arket ned for at lukke (telefon)
+  let y0 = null; let dy = 0;
+  d.addEventListener('touchstart', (e) => { y0 = d.scrollTop <= 0 && !e.target.closest('textarea, input, select, video, iframe') ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+  d.addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    dy = Math.max(0, e.touches[0].clientY - y0);
+    if (dy > 0) { d.style.transition = 'none'; d.style.transform = `translateY(${dy}px)`; }
+  }, { passive: true });
+  d.addEventListener('touchend', () => {
+    if (y0 == null) return;
+    y0 = null; d.style.transition = 'transform .3s var(--ease)';
+    if (dy > 110) { d.style.transform = 'translateY(100%)'; setTimeout(() => d.close(), 220); } else d.style.transform = '';
+  });
   d.querySelector('form').addEventListener('submit', async (e) => {
     const btn = e.submitter;
     if (btn?.value === 'cancel') return;
@@ -422,12 +446,12 @@ function mediaEmbed(url) {
   if (drive) return `<iframe src="https://drive.google.com/file/d/${drive[1]}/preview" allow="autoplay" allowfullscreen></iframe>`;
   if (/\.(jpe?g|png|webp|gif)(\?|$)/i.test(u)) return `<img src="${u}" alt="">`;
   if (/\.(mp4|mov|webm|m4v)(\?|$)/i.test(u) || u.startsWith('blob:') || u.includes('/storage/v1/object/')) return `<video src="${u}" controls playsinline preload="metadata"></video>`;
-  return `<a class="btn" href="${u}" target="_blank" rel="noopener">▶ Åbn videoen</a>`;
+  return `<a class="btn" href="${u}" target="_blank" rel="noopener">${ic('play')} Åbn videoen</a>`;
 }
 function mediaBlock(p) {
   return `<div class="media ${p.media_url ? '' : 'none'}" data-media="${p.id}">
     ${p.media_url ? mediaEmbed(p.media_url) : '<div class="media-empty"><b>Ingen video endnu</b><span class="muted small">Upload filen her, eller bed agenten lægge et link i opslaget.</span></div>'}
-    <label class="btn small upload">${p.media_url ? 'Skift video' : '⬆ Upload video'}<input type="file" accept="video/*,image/*" hidden data-upload="${p.id}"></label>
+    <label class="btn small upload">${p.media_url ? 'Skift video' : `${ic('upload')} Upload video`}<input type="file" accept="video/*,image/*" hidden data-upload="${p.id}"></label>
   </div>`;
 }
 document.addEventListener('change', async (e) => {
@@ -451,7 +475,7 @@ function openPost(id) {
   const sources = (p.sources || []).filter((s) => safeUrl(s.url)).map((s) => `<a href="${safeUrl(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a>`).join(' · ');
   modal(`<div class="modal-head"><h2>${id ? esc(p.title || 'Opslag') : 'Nyt opslag'}</h2>${id ? `<small class="muted">Oprettet af ${who(p.created_by)} · sidst ændret af ${who(p.updated_by)}</small>` : ''}</div>
     ${id ? mediaBlock(p) : ''}
-    ${p.review ? `<div class="note">✓ <b>Kvalitetskontrol:</b> ${esc(p.review)}</div>` : ''}
+    ${p.review ? `<div class="note">${ic('check')} <b>Kvalitetskontrol:</b> ${esc(p.review)}</div>` : ''}
     <div class="two">${select('Platform', 'platform', PLATFORMS, p.platform)}${select('Status', 'status', POST_STATUS, p.status)}</div>
     ${field('Titel', 'title', p.title)}${field('Hook (første sekunder)', 'hook', p.hook, 'textarea', 2)}
     ${field('Manuskript', 'script', p.script, 'textarea', 8)}${field('Caption', 'caption', p.caption, 'textarea', 3)}
@@ -463,7 +487,7 @@ function openPost(id) {
     ${field('Noter', 'notes', p.notes, 'textarea', 2)}
     <div class="row end">${id ? '<button class="btn danger" value="delete" formnovalidate>Slet</button>' : ''}<span class="grow"></span>
       <button class="btn" value="cancel" formnovalidate>Luk</button>
-      ${id && ['review', 'draft'].includes(p.status) ? '<button class="btn" value="save">Gem</button><button class="btn" value="reject">Drop</button><button class="btn primary" value="approve">✓ Godkend</button>' : '<button class="btn primary" value="save">Gem</button>'}</div>`,
+      ${id && ['review', 'draft'].includes(p.status) ? '<button class="btn" value="save">Gem</button><button class="btn" value="reject">Drop</button><button class="btn primary" value="approve">' + ic('check') + ' Godkend</button>' : '<button class="btn primary" value="save">Gem</button>'}</div>`,
   async (f, action) => {
     if (action === 'delete') { if (!confirm('Slet opslaget?')) throw new Error('Annulleret'); await run(() => api.remove('posts', id), 'Slettet'); await api.log('delete_post', `Slettede "${p.title}"`, 'post', id); return; }
     const row = {
@@ -559,8 +583,24 @@ document.addEventListener('click', async (e) => {
   if (d.act === 'task') return openTask(null, d.assignee || 'any');
   if (d.act === 'refresh') return refresh(el);
   if (d.act === 'push') return togglePush();
+  if (d.act === 'more') return openMore();
   if (d.act === 'logout') { await api.signOut(); location.reload(); }
 });
+
+// "Mere"-arket på telefonen: de sider, der ikke er plads til i bunden
+function openMore() {
+  const d = modal(`<h2>Mere</h2><div class="more-grid">${TABS.filter(([k]) => MORE.includes(k)).map(([k, n, i]) => `<button type="button" class="more-item ${S.tab === k ? 'on' : ''}" data-go="${k}"><i>${i}</i>${n}</button>`).join('')}</div>
+    <div class="more-foot"><span class="muted small">OddBlink Central</span><button type="button" class="btn small" data-logout>Log ud</button></div>`, () => {});
+  d.querySelector('[data-logout]').addEventListener('click', async () => { await api.signOut(); location.reload(); });
+  d.classList.add('more-sheet');
+  d.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-go]');
+    if (!b) return;
+    d.close();
+    if (b.dataset.go !== S.tab) S.enter = true;
+    S.tab = b.dataset.go; location.hash = b.dataset.go; window.scrollTo(0, 0); render();
+  });
+}
 
 // ---------- push-notifikationer ----------
 const pushReady = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -587,7 +627,7 @@ async function togglePush() {
     const sub = current || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) });
     const r = await fetch('/api/push', { method: 'POST', headers: auth, body: JSON.stringify({ subscription: sub.toJSON(), device: navigator.userAgent }) });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Kunne ikke slå notifikationer til');
-    S.push = true; render(); toast('Notifikationer er slået til 🔔');
+    S.push = true; render(); toast('Notifikationer er slået til');
   } catch (e) { toast(e.message, true); }
 }
 
