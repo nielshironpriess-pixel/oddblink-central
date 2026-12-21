@@ -144,7 +144,7 @@ function viewKalender() {
   return `${header('Kalender')}
   <div class="cal">${days.map((k) => {
     const list = scheduledOn(k);
-    return `<section class="glass card day ${k === todayKey() ? 'today' : ''}"><div class="card-head"><h3>${esc(dateLong(`${k}T12:00:00Z`))}</h3><span class="muted small">${list.length} opslag</span></div>
+    return `<section class="glass card day ${k === todayKey() ? 'today' : ''} ${list.length ? '' : 'empty'}"><div class="card-head"><h3>${esc(dateLong(`${k}T12:00:00Z`))}</h3><span class="muted small">${list.length} opslag</span></div>
       ${list.length ? list.map((p) => postRow(p)).join('') : '<p class="muted small">Intet planlagt</p>'}</section>`;
   }).join('')}</div>
   ${unscheduled.length ? `<section class="glass card"><h2>Uden tidspunkt</h2>${unscheduled.map((p) => postRow(p)).join('')}</section>` : ''}`;
@@ -665,11 +665,24 @@ async function start() {
   setInterval(() => { if (!document.querySelector('dialog[open]') && document.visibilityState === 'visible') render(); }, 60000); // "x min. siden"
 }
 
+// Åbningsanimationen med fuglen: vis den mindst ét gennemløb, og glid så ud til appen
+const splashStart = performance.now();
+function hideSplash() {
+  const el = $('#splash');
+  if (!el) return;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const wait = reduce ? 0 : Math.max(0, 1500 - (performance.now() - splashStart));
+  setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => el.remove(), reduce ? 0 : 750);
+  }, wait);
+}
+
 (async () => {
   const invite = /type=(invite|recovery)/.test(location.hash);
   api = await makeBackend();
   const session = await api.session();
-  $('#splash')?.remove();
+  hideSplash();
   if (!session) return loginView();
   if (invite) return passwordView();
   if (/access_token/.test(location.hash)) history.replaceState(null, '', location.pathname);

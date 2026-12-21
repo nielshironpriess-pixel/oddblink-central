@@ -34,7 +34,6 @@ a { color: var(--blue); }
 @keyframes drift1 { to { transform: translate(140px, 90px) scale(1.15); } }
 @keyframes drift2 { to { transform: translate(-160px, -80px) scale(1.1); } }
 @keyframes drift3 { to { transform: translate(-120px, 120px) scale(.9); } }
-#splash { position: fixed; inset: 0; display: grid; place-items: center; }
 
 .glass {
   position: relative; isolation: isolate; background: linear-gradient(160deg, rgba(255, 255, 255, .58), rgba(255, 255, 255, .28));
@@ -138,7 +137,7 @@ main.center { min-height: 100vh; display: grid; place-items: center; }
 .round { width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .9); background: var(--glass-strong); font-size: 22px; font-weight: 700; box-shadow: 0 4px 12px rgba(40, 50, 120, .1); }
 .round:disabled { opacity: .35; cursor: default; }
 .agent { color: #fff; border: 0; }
-.agent.claude { background: linear-gradient(160deg, #3b2a6b, #6247c9); }
+.agent.claude { background: linear-gradient(160deg, #3a140b, #c96442); }
 .agent.chatgpt { background: linear-gradient(160deg, #0b3d33, #10a37f); }
 .agent .label { color: rgba(255, 255, 255, .75); }
 .agent h2 { font-size: 32px; margin: 6px 0; }
@@ -369,3 +368,71 @@ html, body { overflow-x: hidden; overscroll-behavior: none; touch-action: manipu
   .media iframe { height: 56dvh; }
 }
 @keyframes sheet-up { from { transform: translateY(100%); } }
+
+/* ---------- åbningsanimation: fuglen hopper ind, blinker, og ODDBLINK skrives ---------- */
+#splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; align-content: center; gap: 18px; overflow: hidden;
+  background: radial-gradient(120% 80% at 50% 38%, #ff2a38, #e60113 45%, #8c0010); clip-path: circle(150% at 50% 42%);
+  transition: clip-path .7s cubic-bezier(.7, 0, .3, 1), opacity .7s; }
+#splash.out { clip-path: circle(0% at 50% 42%); }
+#splash.out .splash-bird { transform: scale(1.6); opacity: 0; transition: transform .6s var(--ease), opacity .5s; }
+.splash-bird { position: relative; width: min(52vw, 220px); aspect-ratio: 468 / 394; animation: s-in .8s var(--spring) both, s-bob 2.4s ease-in-out 1.2s infinite; filter: drop-shadow(0 18px 30px rgba(60, 0, 8, .35)); }
+/* øjenlåget: fuglen blinker (OddBlink) */
+.splash-bird .lid { position: absolute; left: 48.4%; top: 41.1%; width: 35%; height: 41%; translate: -50% -50%; border-radius: 50%; background: #000; transform: scaleY(0); transform-origin: 50% 0; animation: s-blink 1.1s ease-in-out .75s both; }
+.splash-bird img { width: 100%; height: 100%; display: block; }
+.splash-word { font: 900 clamp(34px, 10vw, 54px)/1 -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif; letter-spacing: -.03em; color: #fff; display: flex; }
+.splash-word b { color: #14080a; display: flex; }
+.splash-word span { display: inline-block; animation: s-letter .6s var(--spring) both; animation-delay: calc(.45s + var(--i) * .05s); }
+.splash-ring { position: absolute; left: 50%; top: 42%; width: 160px; aspect-ratio: 1; margin: -80px 0 0 -80px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .55); opacity: 0; animation: s-ring 1.4s var(--ease) .75s both; }
+.splash-ring.r2 { animation-delay: .95s; }
+@keyframes s-in { from { transform: translateY(60px) scale(.3) rotate(-14deg); opacity: 0; } }
+@keyframes s-blink { 0%, 22%, 52%, 100% { transform: scaleY(0); } 11%, 41% { transform: scaleY(1); } 33% { transform: scaleY(0); } }
+@keyframes s-bob { 50% { transform: translateY(-8px) rotate(2deg); } }
+@keyframes s-letter { from { transform: translateY(26px) scale(.6); opacity: 0; filter: blur(6px); } }
+@keyframes s-ring { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(3.2); opacity: 0; } }
+
+/* ---------- telefon: finpudsning ---------- */
+@media (max-width: 900px) {
+  /* knapperne øverst på én linje, der kan rulles */
+  .page-head { flex-direction: column; align-items: stretch; }
+  .head-pills { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 2px 14px 4px; }
+  .head-pills::-webkit-scrollbar { display: none; }
+  .head-pills > * { flex: none; white-space: nowrap; }
+  /* den røde boks: fuglen i hjørnet, tallene ved siden af, kanalerne som tre små kort */
+  .hero { min-height: 0; }
+  .hero .big { font-size: 50px; }
+  .hero .label, .hero .big, .hero > .muted { max-width: 62%; }
+  .hero-bird { width: 44%; right: -20px; top: 6px; opacity: 1; }
+  .hero .channels { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 16px; }
+  .hero .ch { padding: 10px; border-radius: 14px; gap: 2px; min-width: 0; }
+  .hero .ch b { font-size: 13px; }
+  .hero .ch span, .hero .ch small { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hero .bar { height: 5px; margin-top: 4px; }
+  /* tomme dage i kalenderen fylder én linje */
+  .cal .day.empty { padding: 12px 18px; }
+  .cal .day.empty .card-head { margin: 0; }
+  .cal .day.empty > p { display: none; }
+  .cal .day.empty h3 { font-size: 14px; opacity: .7; }
+  .cal { gap: 10px; }
+}
+
+/* ---------- telefon: hurtigere (færre tunge slør-lag og ingen glidende baggrundsklatter) ---------- */
+@media (max-width: 900px) {
+  .blob { animation: none; filter: none; opacity: .55; will-change: auto; }
+  .b1 { background: radial-gradient(closest-side, #ff7b84, transparent); }
+  .b2 { background: radial-gradient(closest-side, #ffc9c9, transparent); }
+  .b3 { background: radial-gradient(closest-side, #d9d2d4, transparent); }
+  /* kortene: frostet hvidt uden live-slør; kun top og menu beholder ægte glas */
+  .glass:not(.topbar):not(dialog) { backdrop-filter: none; -webkit-backdrop-filter: none; background: linear-gradient(160deg, rgba(255, 255, 255, .82), rgba(255, 255, 255, .6)); }
+  .glass.hero:not(.topbar):not(dialog) { background: radial-gradient(120% 140% at 0% 0%, #ff505c, #e60113 40%, #82000e 80%, #1e0609); will-change: auto; transform-style: flat; }
+  .hero::after { display: none; }
+  .hero .ch, .hero-arc { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .hero .ch { background: rgba(255, 255, 255, .14); }
+  dialog::backdrop { backdrop-filter: none; background: rgba(30, 8, 10, .45); }
+  dialog.modal { backdrop-filter: none; -webkit-backdrop-filter: none; background: #fff8f8; }
+  /* indgang: kort og uden slør */
+  main.enter > *, main.enter .grid > *, main.enter .cal > *, main.enter .chat-layout > * { animation: rise-m .35s var(--ease) both; }
+  main.enter .grid > :nth-child(n+3), main.enter .cal > :nth-child(n+3) { animation: none; }
+  .cal > .card { content-visibility: auto; contain-intrinsic-size: auto 60px; }
+  .grid > .card:not(.hero) { content-visibility: auto; contain-intrinsic-size: auto 300px; }
+}
+@keyframes rise-m { from { opacity: 0; transform: translateY(10px); } }
