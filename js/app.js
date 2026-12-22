@@ -615,7 +615,6 @@ function mediaBlock(p) {
     : '<div class="media-empty"><b>Ingen video endnu</b><span class="muted small">Upload filen her, eller bed agenten lægge et link i opslaget.</span></div>';
   return `<div class="media ${playable ? '' : 'none'}" data-media="${p.id}">
     ${playable ? mediaEmbed(p.media_url) : empty}
-    ${!playable && (p.script || '').trim() ? `<button type="button" class="btn small primary" data-act="fabrik" data-id="${p.id}">${/#fabrik/.test(p.notes || '') ? 'I kø hos videofabrikken' : `${ic('play')} Lav video i fabrikken`}</button>` : ''}
     <label class="btn small upload">${playable ? 'Skift video' : `${ic('upload')} Upload video`}<input type="file" accept="video/*,image/*" hidden data-upload="${p.id}"></label>
   </div>`;
 }
