@@ -33,7 +33,7 @@ export const PLATFORMS = {
     configured: () => !!(env('GOOGLE_CLIENT_ID') && env('GOOGLE_CLIENT_SECRET')),
     authUrl: (redirect, state) => `https://accounts.google.com/o/oauth2/v2/auth?${form({
       client_id: env('GOOGLE_CLIENT_ID'), redirect_uri: redirect, response_type: 'code', state,
-      scope: 'https://www.googleapis.com/auth/youtube.readonly', access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true',
+      scope: 'https://www.googleapis.com/auth/youtube.readonly', access_type: 'offline', prompt: 'select_account consent',
     })}`,
     async exchange(code, redirect) {
       const j = await getJson('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
