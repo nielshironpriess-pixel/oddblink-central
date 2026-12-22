@@ -52,3 +52,7 @@ npm test       # OAuth- og MCP-flowet mod en falsk database
   adgangsnøgler efter 7 dage og fornyelsesnøgler efter 180 dage. Alle tabeller er låst med Row Level Security.
 - **Fjern en agents adgang:** slet dens række i `oauth_clients` i Supabase (Table Editor). Så forsvinder dens nøgler også.
 - **Pause:** et gratis Supabase-projekt går i dvale efter 7 dage uden brug. Agenternes daglige kørsler holder det vågent.
+
+## Platform-API'er (kun læsning af tal)
+Miljøvariabler på Vercel: `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` (YouTube), `INSTAGRAM_APP_ID`/`INSTAGRAM_APP_SECRET`, `TIKTOK_CLIENT_KEY`/`TIKTOK_CLIENT_SECRET`.
+Callback-adresse i hver udvikler-app: `https://oddblink-central.vercel.app/connect/<youtube|instagram|tiktok>/callback`.
