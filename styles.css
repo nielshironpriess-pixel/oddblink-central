@@ -654,3 +654,59 @@ dialog.modal .modal-head, dialog.modal form > h2:first-child { padding-right: 48
 .media .carousel::-webkit-scrollbar { display: none; }
 .media .carousel img { flex: 0 0 100%; scroll-snap-align: center; aspect-ratio: 4 / 5; max-height: 62vh; object-fit: contain; }
 .media .carousel-n { position: absolute; left: 10px; top: 10px; padding: 4px 10px; border-radius: 99px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; }
+
+/* ===== Liquid glass v2 (22/12): dybere glas, tydelige kanter, roligere farver ===== */
+body { background:
+  radial-gradient(1200px 700px at 8% -10%, rgba(255, 92, 104, .38), transparent 60%),
+  radial-gradient(900px 700px at 105% 110%, rgba(255, 160, 150, .42), transparent 60%),
+  radial-gradient(700px 500px at 60% 40%, rgba(255, 255, 255, .7), transparent 70%),
+  linear-gradient(160deg, #fbf4f3 0%, #f6ecec 50%, #fde3e3 100%); background-attachment: fixed; }
+.b1 { background: #ff4757; opacity: .42; } .b2 { background: #ff9f9a; opacity: .5; } .b3 { background: #ffffff; opacity: .7; }
+.glass:not(.hero):not(.topbar) {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .62) 0%, rgba(255, 255, 255, .34) 46%, rgba(255, 255, 255, .44) 100%);
+  border: 1px solid rgba(255, 255, 255, .55);
+  backdrop-filter: blur(26px) saturate(210%) brightness(1.04); -webkit-backdrop-filter: blur(26px) saturate(210%) brightness(1.04);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .95), inset 0 -1px 0 rgba(255, 255, 255, .4), inset 0 0 22px rgba(255, 255, 255, .28),
+    0 1px 2px rgba(80, 10, 20, .06), 0 14px 40px rgba(110, 15, 25, .10);
+}
+.glass:not(.hero)::before { padding: 1.2px;
+  background: linear-gradient(150deg, rgba(255, 255, 255, 1), rgba(255, 255, 255, .25) 22%, rgba(255, 255, 255, 0) 45%, rgba(255, 255, 255, 0) 70%, rgba(255, 220, 222, .75) 100%); }
+.pill, .btn:not(.primary), .round { background: linear-gradient(180deg, rgba(255, 255, 255, .85), rgba(255, 255, 255, .55));
+  border: 1px solid rgba(255, 255, 255, .9); box-shadow: inset 0 1px 0 #fff, 0 2px 10px rgba(110, 15, 25, .08);
+  backdrop-filter: blur(14px) saturate(180%); -webkit-backdrop-filter: blur(14px) saturate(180%); }
+.btn.primary, .pill.accent { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), inset 0 -2px 6px rgba(0, 0, 0, .18), 0 8px 22px rgba(200, 0, 20, .28); }
+
+/* Det næste: tre store felter øverst */
+.now { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 12px; margin-bottom: 18px; }
+.now-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; min-width: 0;
+  padding: 16px 18px; border-radius: 20px; border: 1px solid rgba(255, 255, 255, .8);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .78), rgba(255, 255, 255, .5));
+  box-shadow: inset 0 1px 0 #fff, 0 2px 8px rgba(110, 15, 25, .06); transition: transform .25s var(--spring), box-shadow .25s; }
+.now-tile:hover { transform: translateY(-2px); box-shadow: inset 0 1px 0 #fff, 0 10px 24px rgba(110, 15, 25, .12); }
+.now-tile:active { transform: scale(.98); }
+.now-k { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.now-k svg { width: 15px; height: 15px; }
+.now-v { font-size: 21px; font-weight: 800; letter-spacing: -.02em; }
+.now-s { font-size: 13px; color: var(--muted); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.now-tile.act { color: #fff; border-color: rgba(255, 255, 255, .35);
+  background: linear-gradient(160deg, #ff2a3b 0%, var(--red) 45%, var(--deep) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), inset 0 -10px 24px rgba(0, 0, 0, .15), 0 12px 28px rgba(200, 0, 20, .3); }
+.now-tile.act .now-k, .now-tile.act .now-s { color: rgba(255, 255, 255, .85); }
+.now-tile.warn .now-v { color: #b0000d; }
+.now-tile.calm .now-v { color: #0c7a52; }
+
+/* 2 dage frem: kun i dag er rød, resten er rolige */
+.pipe.todo { background: rgba(255, 255, 255, .45); border: 1px dashed rgba(20, 24, 40, .18); }
+.pipe.todo b { color: var(--muted); }
+
+@media (max-width: 900px) {
+  .now { grid-template-columns: 1fr; gap: 8px; padding: 8px; margin-bottom: 14px; }
+  .now-tile { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 13px 16px; border-radius: 18px; }
+  .now-k { width: 100%; }
+  .now-v { font-size: 18px; }
+  .now-s { width: 100%; white-space: normal; }
+  .last-pill { display: none; }
+  /* mobil: ingen live-blur (ydelse), men samme glaskanter */
+  .glass:not(.topbar):not(dialog) { background: linear-gradient(180deg, rgba(255, 255, 255, .86), rgba(255, 255, 255, .66) 50%, rgba(255, 255, 255, .74)); }
+  .pill, .btn:not(.primary), .round { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}

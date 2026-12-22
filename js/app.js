@@ -97,7 +97,7 @@ function header(title) {
   return `<div class="page-head">
     <div><div class="eyebrow">${esc(dateLong(new Date().toISOString()).toUpperCase())}</div><h1>${esc(title)}</h1></div>
     <div class="head-pills">
-      <span class="pill">${ic('clock')} ${last ? `Sidst: ${esc(actor(last.actor).name)} ${esc(ago(last.created_at))}` : 'Ingen aktivitet endnu'}</span>
+      <span class="pill last-pill">${ic('clock')} ${last ? `Sidst: ${esc(actor(last.actor).name)} ${esc(ago(last.created_at))}` : 'Ingen aktivitet endnu'}</span>
       <button class="pill" data-act="round">Til gennemsyn · ${queue}</button>
       <button class="pill accent" data-act="note">${ic('idea')} Ny idé</button>
     </div></div>`;
@@ -123,18 +123,18 @@ function pipelineCard() {
       const need = Math.max(1, Number(t[k]) || 0);
       const mine = list.filter((p) => p.platform === k);
       const ready = mine.filter((p) => ['approved', 'scheduled', 'published'].includes(p.status)).length;
-      const state = mine.length < need ? 'hole' : ready >= need ? 'ok' : 'wip';
-      if (state === 'hole') holes += need - mine.length;
-      const label = state === 'hole' ? (mine.length ? `${mine.length}/${need}` : 'Mangler') : state === 'ok' ? 'Klar' : (mine.some((p) => p.status === 'review') ? 'Gennemsyn' : 'Laves');
+      const state = mine.length < need ? (i === 0 ? 'hole' : 'todo') : ready >= need ? 'ok' : 'wip';
+      if (mine.length < need) holes += need - mine.length;
+      const label = mine.length < need ? `${mine.length}/${need}` : state === 'ok' ? `Klar ${ready}/${need}` : (mine.some((p) => p.status === 'review') ? 'Til gennemsyn' : 'Laves');
       const first = mine[0];
       return `<button class="pipe ${state}" ${first ? `data-post="${first.id}"` : 'data-go="kalender"'}>${plat(k)}<b>${label}</b></button>`;
     }).join('');
     return `<div class="pipe-day"><span class="pipe-name">${names[i]}</span><div class="pipe-cells">${cells}</div></div>`;
   }).join('');
   return `<section class="glass card span2 pipeline">
-    <div class="card-head"><h2>2 dage frem</h2><span class="pill small ${holes ? 'warn' : 'done'}">${holes ? `${holes} huller` : 'Alt dækket'}</span></div>
+    <div class="card-head"><h2>2 dage frem</h2><span class="pill small ${holes ? 'warn' : 'done'}">${holes ? `${holes} mangler` : 'Alt dækket'}</span></div>
     ${rows}
-    <p class="muted small">Claude fylder hullerne med historier og bestiller videoen. ChatGPT laver den. Du godkender.</p>
+    <p class="muted small">Claude skriver historierne, ChatGPT laver video og karrusel, du godkender.</p>
   </section>`;
 }
 
@@ -178,6 +178,43 @@ function workshopCard() {
   </section>`;
 }
 
+// "Det næste": de tre ting priess skal vide, før alt andet
+function pipelineHoles() {
+  const t = S.settings.daily_targets || {}; let holes = 0;
+  for (let i = 0; i < 3; i++) {
+    const d = new Date(); d.setDate(d.getDate() + i);
+    const list = scheduledOn(dayKey(d.toISOString()));
+    for (const k of PIPE) holes += Math.max(0, Math.max(1, Number(t[k]) || 0) - list.filter((p) => p.platform === k).length);
+  }
+  return holes;
+}
+function nowCard() {
+  const stories = reviewStories().length;
+  const now = new Date().toISOString();
+  const next = S.posts.filter((p) => p.scheduled_at && p.scheduled_at > now && ['approved', 'scheduled'].includes(p.status))
+    .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at))[0];
+  const holes = pipelineHoles();
+  const orders = S.tasks.filter((t) => t.assignee === 'chatgpt' && /^Producér/i.test(t.title || '') && ['open', 'in_progress'].includes(t.status)).length;
+  const sameDay = next && dayKey(next.scheduled_at) === todayKey();
+  return `<section class="glass card now">
+    <button class="now-tile ${stories ? 'act' : 'calm'}" ${stories ? 'data-act="round"' : 'data-go="kladder"'}>
+      <span class="now-k">${ic('check')} Til dig</span>
+      <b class="now-v">${stories ? `Godkend ${stories} ${stories === 1 ? 'historie' : 'historier'}` : 'Intet at godkende'}</b>
+      <span class="now-s">${stories ? 'Ét tryk godkender alle platforme' : 'Agenterne sender nyt hertil'}</span>
+    </button>
+    <button class="now-tile" ${next ? `data-post="${next.id}"` : 'data-go="kalender"'}>
+      <span class="now-k">${ic('clock')} Næste opslag</span>
+      <b class="now-v">${next ? `${sameDay ? 'I dag' : esc(dateShort(next.scheduled_at))} kl. ${esc(time(next.scheduled_at))}` : 'Intet planlagt'}</b>
+      <span class="now-s">${next ? `${esc(PLATFORMS[next.platform]?.name || '')} · ${esc(next.title)}` : 'Se kalenderen'}</span>
+    </button>
+    <button class="now-tile ${holes ? 'warn' : 'calm'}" data-go="kalender">
+      <span class="now-k">${ic('calendar')} 2 dage frem</span>
+      <b class="now-v">${holes ? `${holes} pladser mangler` : 'Alt er dækket'}</b>
+      <span class="now-s">${orders ? `ChatGPT laver ${orders} ${orders === 1 ? 'bestilling' : 'bestillinger'}` : holes ? 'Claude fylder dem i morgenkørslen' : 'Agenterne holder 2 dage frem'}</span>
+    </button>
+  </section>`;
+}
+
 function viewOverblik() {
   const st = latestStats();
   const goals = S.settings.goals || {};
@@ -186,9 +223,9 @@ function viewOverblik() {
   const totalViews = Object.values(st).reduce((a, r) => a + (r.views || 0), 0);
   const published = S.posts.filter((p) => p.status === 'published');
   const top = [...published].sort((a, b) => b.views - a.views).slice(0, 5);
-  const review = S.posts.filter((p) => p.status === 'review' || p.status === 'draft').slice(0, 6);
-  const targets = S.settings.daily_targets || {};
+  const review = S.posts.filter((p) => p.status === 'review').slice(0, 6);
   return `${header('Kommandocentral')}
+  ${nowCard()}
   <div class="grid">
     <section class="glass card span2 hero">
       <span class="hero-arc" aria-hidden="true"></span><img class="hero-bird" src="assets/bird.png" alt="" aria-hidden="true">
@@ -198,27 +235,23 @@ function viewOverblik() {
         <div class="bar"><i style="width:${Math.min(100, ((st[k]?.followers || 0) / (goals[k] || 1000)) * 100)}%"></i></div>
         <small>${num(st[k]?.followers)} / ${num(goals[k] || 1000)} følgere</small></div>`).join('')}</div>
     </section>
-    ${pipelineCard()}
-    ${workshopCard()}
     <section class="glass card">
       <div class="card-head"><h2>I dag</h2><button class="link" data-go="kalender">Kalender</button></div>
       ${today.length ? today.map((p) => postRow(p)).join('') : '<p class="muted">Intet planlagt i dag.</p>'}
-      <div class="targets">${TARGETS.filter((k) => (targets[k] || 0) > 0).map((k) => {
-        const n = today.filter((p) => p.platform === k || (k === 'instagram_feed' && p.platform.startsWith('instagram'))).length;
-        return `<span class="pill small ${n >= targets[k] ? 'done' : ''}">${esc(PLATFORMS[k].name)} ${n}/${targets[k]}</span>`;
-      }).join('')}</div>
+    </section>
+    ${pipelineCard()}
+    <section class="glass card">
+      <div class="card-head"><h2>Til gennemsyn</h2>${review.length ? '<button class="btn primary small" data-act="round">Godkend-runde</button>' : '<button class="link" data-go="kladder">Kladder</button>'}</div>
+      ${review.length ? review.map((p) => postRow(p)).join('') : '<p class="muted">Intet venter på dig.</p>'}
+    </section>
+    ${workshopCard()}
+    <section class="glass card">
+      <div class="card-head"><h2>Agenterne lige nu</h2><button class="link" data-go="agenter">Agenter</button></div>
+      ${activityList(6)}
     </section>
     <section class="glass card">
       <div class="card-head"><h2>Flest visninger</h2><button class="link" data-go="statistik">Se alle</button></div>
       ${top.length ? top.map((p, i) => `<button class="row-item" data-post="${p.id}"><span class="rank">${i + 1}</span><span class="grow"><b>${esc(p.title)}</b><small>${esc(dateShort(p.published_at || p.scheduled_at || p.created_at))} · ${esc(PLATFORMS[p.platform]?.name)}</small></span><b>${num(p.views)}</b></button>`).join('') : '<p class="muted">Ingen udgivne endnu.</p>'}
-    </section>
-    <section class="glass card">
-      <div class="card-head"><h2>Til gennemsyn</h2>${review.length ? '<button class="btn primary small" data-act="round">Start godkend-runde</button>' : '<button class="link" data-go="kladder">Kladder</button>'}</div>
-      ${review.length ? review.map((p) => postRow(p)).join('') : '<p class="muted">Ingen kladder lige nu.</p>'}
-    </section>
-    <section class="glass card">
-      <div class="card-head"><h2>Agenterne lige nu</h2><button class="link" data-go="agenter">Agenter</button></div>
-      ${activityList(6)}
     </section>
   </div>`;
 }
