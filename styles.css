@@ -717,10 +717,10 @@ dialog.modal { backdrop-filter: none; -webkit-backdrop-filter: none; background:
 html.sheet-open .blob { animation-play-state: paused; }
 
 /* direkte forbindelser til platformene */
-.conn .conn-row { display: grid; grid-template-columns: 130px 1fr auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid rgba(120, 20, 30, .08); }
+.conn .conn-row { display: grid; grid-template-columns: 130px 1fr auto auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid rgba(120, 20, 30, .08); }
 .conn .conn-row small { line-height: 1.35; }
 .conn .bad { color: var(--red); }
-@media (max-width: 900px) { .conn .conn-row { grid-template-columns: 1fr auto; } .conn .conn-row small { grid-column: 1 / -1; grid-row: 2; } }
+@media (max-width: 900px) { .conn .conn-row { grid-template-columns: 1fr auto auto; } .conn .conn-row small { grid-column: 1 / -1; grid-row: 2; } }
 .conn .card-head .btn { white-space: nowrap; }
 .chip.bad { background: rgba(230, 1, 19, .12); color: #b3000f; }
 .chip.warn { background: rgba(255, 170, 0, .18); color: #8a5300; }
