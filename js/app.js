@@ -593,17 +593,12 @@ document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'visible' && !document.querySelector('dialog[open]') && await newVersion()) hardReload();
 });
 setTimeout(async () => { if (!document.querySelector('dialog[open]') && await newVersion()) hardReload(); }, 1500);
-async function refresh(btn) {
+// Opdater-knappen gør det samme som ⌘R: henter den nyeste udgave af hele appen og alle data (uden åbningsanimation)
+function refresh(btn) {
   btn?.classList.add('spin');
-  if (await newVersion()) { toast('Ny udgave af Centralen, genindlæser…'); setTimeout(hardReload, 400); return; }
-  try {
-    Object.assign(S, await api.loadAll());
-    api.subscribe(onChange);
-    S.enter = true;
-    render();
-    toast('Opdateret');
-  } catch (e) { toast(e.message, true); }
-  finally { setTimeout(() => (btn || $('.icon-btn'))?.classList.remove('spin'), 400); }
+  sessionStorage.setItem('ob-quick', '1');
+  sessionStorage.removeItem('ob-reload');
+  setTimeout(() => location.replace(location.pathname + '?v=' + Date.now() + location.hash), 150);
 }
 
 // ---------- dialoger ----------
@@ -1063,10 +1058,11 @@ function hideSplash() {
   const el = $('#splash');
   if (!el) return;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const wait = reduce ? 0 : Math.max(0, 1500 - (performance.now() - splashStart));
+  const quick = sessionStorage.getItem('ob-quick'); sessionStorage.removeItem('ob-quick');
+  const wait = reduce || quick ? 0 : Math.max(0, 1500 - (performance.now() - splashStart));
   setTimeout(() => {
     el.classList.add('out');
-    setTimeout(() => el.remove(), reduce ? 0 : 750);
+    setTimeout(() => el.remove(), reduce || quick ? 0 : 750);
   }, wait);
 }
 
