@@ -56,3 +56,4 @@ npm test       # OAuth- og MCP-flowet mod en falsk database
 ## Platform-API'er (kun læsning af tal)
 Miljøvariabler på Vercel: `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` (YouTube), `INSTAGRAM_APP_ID`/`INSTAGRAM_APP_SECRET`, `TIKTOK_CLIENT_KEY`/`TIKTOK_CLIENT_SECRET`.
 Callback-adresse i hver udvikler-app: `https://oddblink-central.vercel.app/connect/<youtube|instagram|tiktok>/callback`.
+TikTok kører i sandkasse-tilstand (testbruger @oddblinkfacts).
