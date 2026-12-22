@@ -145,7 +145,7 @@ export const saveConn = (q, p, v) => q.upsert('app_secrets', { key: `conn:${p}`,
 // Hent tal fra alle forbundne platforme og skriv dem i Centralen (kanaltal + tal på de enkelte opslag)
 export async function syncAll(q) {
   const out = {};
-  const posts = await q.get('posts?status=eq.published&post_url=neq.&select=id,platform,post_url,views,likes,comments,shares&order=id.desc&limit=300');
+  const posts = await q.get('posts?status=in.(approved,scheduled,published)&post_url=neq.&select=id,platform,post_url,views,likes,comments,shares&order=id.desc&limit=300');
   for (const [p, P] of Object.entries(PLATFORMS)) {
     const c0 = await loadConn(q, p);
     if (!c0) { out[p] = { connected: false, configured: P.configured() }; continue; }
