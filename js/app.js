@@ -516,8 +516,21 @@ async function markRead() {
   for (const m of mine) { m.read_by = [...(m.read_by || []), 'priess']; api.save('messages', { id: m.id, read_by: m.read_by }).catch(() => {}); }
 }
 
+// Er der kommet en ny udgave af appen (nyt design/nye funktioner)? Så genindlæs hele siden.
+async function newVersion() {
+  try {
+    const html = await (await fetch('/?v=' + Date.now(), { cache: 'no-store' })).text();
+    const live = html.match(/js\/app\.js\?v=(\d+)/)?.[1];
+    const mine = document.querySelector('script[src*="js/app.js"]')?.src.match(/v=(\d+)/)?.[1];
+    return live && mine && live !== mine;
+  } catch { return false; }
+}
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && !document.querySelector('dialog[open]') && await newVersion()) location.reload();
+});
 async function refresh(btn) {
   btn?.classList.add('spin');
+  if (await newVersion()) { toast('Ny udgave af Centralen, genindlæser…'); setTimeout(() => location.reload(), 400); return; }
   try {
     Object.assign(S, await api.loadAll());
     api.subscribe(onChange);
@@ -525,7 +538,7 @@ async function refresh(btn) {
     render();
     toast('Opdateret');
   } catch (e) { toast(e.message, true); }
-  finally { setTimeout(() => $('.icon-btn')?.classList.remove('spin'), 400); }
+  finally { setTimeout(() => (btn || $('.icon-btn'))?.classList.remove('spin'), 400); }
 }
 
 // ---------- dialoger ----------
