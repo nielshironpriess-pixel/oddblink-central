@@ -324,7 +324,9 @@ function viewStatistik() {
     return `<svg viewBox="0 0 ${w} ${h}" class="spark" aria-hidden="true"><polyline points="${pts}" /></svg>`;
   };
   const published = S.posts.filter((p) => p.status === 'published').sort((a, b) => b.views - a.views);
+  if (!S.conn && !connLoad.busy) connLoad();
   return `${header('Statistik')}
+  ${connCard()}
   <div class="grid">${Object.entries(CHANNELS).map(([k, n]) => `<section class="glass card">
     <div class="card-head"><h2>${n}</h2><button class="link" data-stats="${k}">Indtast tal</button></div>
     <div class="big small-big">${num(st[k]?.followers)} <span class="muted small">følgere</span></div>
@@ -335,6 +337,45 @@ function viewStatistik() {
     ${published.map((p) => `<tr data-post="${p.id}"><td>${esc(p.title)}</td><td>${esc(PLATFORMS[p.platform]?.name)}</td><td>${esc(dateShort(p.published_at || p.scheduled_at || p.created_at))}</td><td>${num(p.views)}</td><td>${num(p.likes)}</td><td>${num(p.shares)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Ingen endnu</td></tr>'}
     </tbody></table></section>`;
 }
+
+// Direkte forbindelse til platformenes officielle API (kun læsning af tal)
+async function connCall(body) {
+  const r = await fetch('/api/connect', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await api.token()}` }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `Fejl ${r.status}`);
+  return j;
+}
+async function connLoad() {
+  connLoad.busy = true;
+  try { S.conn = await connCall({ action: 'status' }); } catch { S.conn = { error: true }; }
+  connLoad.busy = false;
+  if (S.tab === 'statistik' && !document.querySelector('dialog[open]')) render();
+}
+function connCard() {
+  const c = S.conn;
+  if (!c) return '<section class="glass card conn"><h2>Direkte tal fra platformene</h2><p class="muted">Henter …</p></section>';
+  if (c.error) return '';
+  const rows = ['youtube', 'instagram', 'tiktok'].map((k) => {
+    const x = c[k] || {};
+    const state = x.connected ? (x.error ? `<span class="bad">Fejl: ${esc(x.error)}</span>` : `Forbundet${x.account ? ` som <b>${esc(x.account)}</b>` : ''}${x.last_sync ? ` · tal hentet ${esc(ago(x.last_sync))}` : ''}`) : x.configured ? 'Klar til at forbinde' : 'Mangler app-nøgler (se guiden)';
+    const btn = x.connected ? `<button class="btn small" data-conn-off="${k}">Afbryd</button>` : `<button class="btn ${x.configured ? 'primary' : ''} small" data-conn="${k}" ${x.configured ? '' : 'disabled'}>Forbind</button>`;
+    return `<div class="conn-row"><span class="plat ${{ youtube: 'yt', tiktok: 'tt', instagram: 'ig' }[k]}"><i>${{ youtube: ic('play'), tiktok: ic('note'), instagram: ic('camera') }[k]}</i>${esc(x.name || k)}</span><small class="muted">${state}</small>${btn}</div>`;
+  }).join('');
+  const any = ['youtube', 'instagram', 'tiktok'].some((k) => c[k]?.connected);
+  return `<section class="glass card conn"><div class="card-head"><h2>Direkte tal fra platformene</h2>${any ? '<button class="btn small" data-conn-sync>Hent tal nu</button>' : ''}</div>
+    <p class="muted small">Log ind via platformens eget vindue. Centralen får kun lov at læse tal, aldrig at poste. Agenterne henter tallene ved hver kørsel.</p>${rows}</section>`;
+}
+document.addEventListener('click', async (e) => {
+  const on = e.target.closest('[data-conn]'); const off = e.target.closest('[data-conn-off]'); const sync = e.target.closest('[data-conn-sync]');
+  if (!on && !off && !sync) return;
+  try {
+    if (on) { on.disabled = true; location.href = (await connCall({ action: 'start', platform: on.dataset.conn })).url; return; }
+    if (off) { await connCall({ action: 'disconnect', platform: off.dataset.connOff }); toast('Forbindelsen er afbrudt'); }
+    if (sync) { sync.classList.add('spin'); const r = await connCall({ action: 'sync' }); const bad = Object.values(r).find((x) => x.error); toast(bad ? `Fejl: ${bad.error}` : 'Tal hentet', !!bad); Object.assign(S, await api.loadAll()); }
+  } catch (err) { toast(err.message, true); if (on) on.disabled = false; }
+  await connLoad();
+});
+{ const m = new URLSearchParams(location.search).get('forbundet'); if (m) { setTimeout(() => toast(m, /fejl|udløbet|:/i.test(m) && !/forbundet$/.test(m)), 800); history.replaceState(null, '', location.pathname + location.hash); } }
 
 function viewStrategi() {
   const s = S.settings;

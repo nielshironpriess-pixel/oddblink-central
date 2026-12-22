@@ -3,6 +3,7 @@
 import { waitUntil } from '@vercel/functions';
 import { db, body, bearer, baseUrl, cors, sha256, clip, today, actorOf, signedUpload, randomToken, importMedia, driveId } from './_lib.js';
 import { notify, postNotice, statsNotices, who } from './_push.js';
+import { syncAll } from './_platforms.js';
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const PLATFORMS = ['youtube_shorts', 'tiktok', 'instagram_feed', 'instagram_reel', 'instagram_story', 'youtube_long'];
@@ -68,6 +69,8 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { id: int('Idéens id'), ...IDEA_FIELDS }, required: ['id'] } },
   { name: 'record_stats', title: 'Gem kanaltal', description: 'Gem følgere og samlede visninger pr. kanal for en dag (standard i dag).',
     inputSchema: { type: 'object', properties: { entries: { type: 'array', items: { type: 'object', properties: { platform: str('Kanal', { enum: ['youtube', 'tiktok', 'instagram'] }), day: str('YYYY-MM-DD'), followers: int('Følgere/abonnenter'), views: int('Samlede visninger') }, required: ['platform'] } } }, required: ['entries'] } },
+  { name: 'sync_stats', title: 'Hent tal fra platformene', description: 'Hent følgere og visninger direkte fra YouTube, Instagram og TikTok via deres officielle API (kun de platforme, priess har forbundet under Statistik). Opdaterer kanaltal og visninger/likes/kommentarer/delinger på udgivne opslag med link. Kald den ved hver kørsel i stedet for at taste tal ind manuelt.',
+    inputSchema: { type: 'object', properties: {} } },
   { name: 'list_tasks', title: 'Se opgaver', readOnly: true, description: 'Opgaver fra priess eller den anden agent. Standard: åbne opgaver til dig eller til "any".',
     inputSchema: { type: 'object', properties: { assignee: str('Hvem', { enum: ASSIGNEES }), status: str('Status', { enum: TASK_STATUS }), limit: int('Maks antal') } } },
   { name: 'create_task', title: 'Opret opgave', description: 'Giv en opgave til den anden agent eller til priess (fx "godkend disse 3 kladder").',
@@ -293,6 +296,12 @@ export const HANDLERS = {
     for (const n of statsNotices(rows, prevMax, goals)) await notify(q, n);
     await log(q, actor, 'record_stats', rows.map((r) => `${r.platform}: ${r.followers ?? '–'} følgere, ${r.views ?? '–'} visninger`).join(' · '), 'stats', null);
     return out;
+  },
+
+  async sync_stats(q, a, actor) {
+    const r = await syncAll(q);
+    await log(q, actor, 'sync_stats', Object.entries(r).map(([k, v]) => `${k}: ${!v.connected ? 'ikke forbundet' : v.error ? 'fejl' : `${v.followers} følgere, ${v.posts_updated} opslag`}`).join(' · '), 'stats', null);
+    return r;
   },
 
   async list_tasks(q, a, actor) {

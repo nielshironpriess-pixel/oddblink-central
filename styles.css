@@ -715,3 +715,10 @@ body { background:
 dialog::backdrop { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(30, 8, 10, .42); }
 dialog.modal { backdrop-filter: none; -webkit-backdrop-filter: none; background: #fff8f8; height: auto; }
 html.sheet-open .blob { animation-play-state: paused; }
+
+/* direkte forbindelser til platformene */
+.conn .conn-row { display: grid; grid-template-columns: 130px 1fr auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid rgba(120, 20, 30, .08); }
+.conn .conn-row small { line-height: 1.35; }
+.conn .bad { color: var(--red); }
+@media (max-width: 900px) { .conn .conn-row { grid-template-columns: 1fr auto; } .conn .conn-row small { grid-column: 1 / -1; grid-row: 2; } }
+.conn .card-head .btn { white-space: nowrap; }
