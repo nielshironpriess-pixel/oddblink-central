@@ -725,3 +725,5 @@ html.sheet-open .blob { animation-play-state: paused; }
 .chip.bad { background: rgba(230, 1, 19, .12); color: #b3000f; }
 .chip.warn { background: rgba(255, 170, 0, .18); color: #8a5300; }
 .activation .card-head { flex-wrap: wrap; gap: 4px 12px; }
+.tbl .good { color: #1e7b34; font-weight: 700; }
+.tbl .bad { color: #c8102e; font-weight: 700; }

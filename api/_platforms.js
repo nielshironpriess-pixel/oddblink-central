@@ -33,7 +33,7 @@ export const PLATFORMS = {
     configured: () => !!(env('GOOGLE_CLIENT_ID') && env('GOOGLE_CLIENT_SECRET')),
     authUrl: (redirect, state) => `https://accounts.google.com/o/oauth2/v2/auth?${form({
       client_id: env('GOOGLE_CLIENT_ID'), redirect_uri: redirect, response_type: 'code', state,
-      scope: 'https://www.googleapis.com/auth/youtube.readonly', access_type: 'offline', prompt: 'select_account consent',
+      scope: 'https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly', access_type: 'offline', prompt: 'select_account consent',
     })}`,
     async exchange(code, redirect) {
       const j = await getJson('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -55,7 +55,22 @@ export const PLATFORMS = {
         const v = await getJson(`https://www.googleapis.com/youtube/v3/videos?part=statistics&id=${ids.slice(i, i + 50).join(',')}`, h);
         for (const x of v.items || []) items[x.id] = { views: +x.statistics.viewCount || 0, likes: +x.statistics.likeCount || 0, comments: +x.statistics.commentCount || 0 };
       }
-      return { account: ch.snippet?.title, followers: +ch.statistics.subscriberCount || 0, views: +ch.statistics.viewCount || 0, items };
+      // YouTube Analytics: "blev og så" (engagedViews / views) og gennemsnitlig visningsprocent pr. video.
+      // Kræver scope yt-analytics.readonly; mangler det (gammel forbindelse), springes det over uden at stoppe resten.
+      let analytics_error = null;
+      try {
+        const end = new Date().toISOString().slice(0, 10);
+        for (let i = 0; i < ids.length; i += 200) {
+          const r = await getJson(`https://youtubeanalytics.googleapis.com/v2/reports?${form({ ids: 'channel==MINE', startDate: '2020-01-01', endDate: end,
+            metrics: 'views,engagedViews,averageViewPercentage', dimensions: 'video', filters: `video==${ids.slice(i, i + 200).join(',')}`, maxResults: 200 })}`, h);
+          for (const [vid, v, ev, avp] of r.rows || []) {
+            if (!items[vid]) continue;
+            if (v > 0) items[vid].stayed_pct = Math.round((ev / v) * 1000) / 10;
+            if (avp != null) items[vid].avg_view_pct = Math.round(avp * 10) / 10;
+          }
+        }
+      } catch (e) { analytics_error = String(e.message || e).slice(0, 200); }
+      return { account: ch.snippet?.title, followers: +ch.statistics.subscriberCount || 0, views: +ch.statistics.viewCount || 0, items, analytics_error };
     },
   },
 
@@ -145,7 +160,7 @@ export const saveConn = (q, p, v) => q.upsert('app_secrets', { key: `conn:${p}`,
 // Hent tal fra alle forbundne platforme og skriv dem i Centralen (kanaltal + tal på de enkelte opslag)
 export async function syncAll(q) {
   const out = {};
-  const posts = await q.get('posts?status=in.(approved,scheduled,published)&post_url=neq.&select=id,platform,post_url,views,likes,comments,shares&order=id.desc&limit=300');
+  const posts = await q.get('posts?status=in.(approved,scheduled,published)&post_url=neq.&select=id,platform,post_url,views,likes,comments,shares,stayed_pct,avg_view_pct&order=id.desc&limit=300');
   for (const [p, P] of Object.entries(PLATFORMS)) {
     const c0 = await loadConn(q, p);
     if (!c0) { out[p] = { connected: false, configured: P.configured() }; continue; }
@@ -159,10 +174,11 @@ export async function syncAll(q) {
       for (const x of mine) {
         const n = s.items[x.ext];
         if (!n) continue;
-        const row = { views: n.views, likes: n.likes, comments: n.comments, ...(n.shares != null ? { shares: n.shares } : {}) };
-        if (Object.keys(row).some((k) => row[k] !== x[k])) { await q.patch(`posts?id=eq.${x.id}`, { ...row, updated_by: 'api' }); updated++; }
+        const row = { views: n.views, likes: n.likes, comments: n.comments, ...(n.shares != null ? { shares: n.shares } : {}),
+          ...(n.stayed_pct != null ? { stayed_pct: n.stayed_pct } : {}), ...(n.avg_view_pct != null ? { avg_view_pct: n.avg_view_pct } : {}) };
+        if (Object.keys(row).some((k) => Number(row[k]) !== Number(x[k]))) { await q.patch(`posts?id=eq.${x.id}`, { ...row, updated_by: 'api' }); updated++; }
       }
-      out[p] = { connected: true, account: s.account, followers: s.followers, views: s.views, posts_updated: updated };
+      out[p] = { connected: true, account: s.account, followers: s.followers, views: s.views, posts_updated: updated, ...(s.analytics_error ? { analytics_error: s.analytics_error } : {}) };
     } catch (e) {
       await saveConn(q, p, { ...c0, last_error: String(e.message || e).slice(0, 300), last_error_at: new Date().toISOString() }).catch(() => {});
       out[p] = { connected: true, error: String(e.message || e).slice(0, 300) };

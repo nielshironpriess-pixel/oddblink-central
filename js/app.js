@@ -345,6 +345,7 @@ function viewStatistik() {
     return `<svg viewBox="0 0 ${w} ${h}" class="spark" aria-hidden="true"><polyline points="${pts}" /></svg>`;
   };
   const published = S.posts.filter((p) => p.status === 'published').sort((a, b) => b.views - a.views);
+  const pct = (v) => (v == null ? '<span class="muted">–</span>' : `<span class="${v >= 75 ? 'good' : v < 60 ? 'bad' : ''}">${String(v).replace('.', ',')} %</span>`);
   if (!S.conn && !connLoad.busy) connLoad();
   return `${header('Statistik')}
   ${connCard()}
@@ -354,8 +355,8 @@ function viewStatistik() {
     <div class="muted">${num(st[k]?.views)} visninger i alt · opdateret ${st[k] ? esc(dateShort(`${st[k].day}T12:00:00Z`)) : '–'}</div>
     ${spark(byChannel(k), 'followers')}</section>`).join('')}</div>
   <section class="glass card"><h2>Alle udgivne opslag</h2>
-    <table class="tbl"><thead><tr><th>Opslag</th><th>Platform</th><th>Dato</th><th>Visninger</th><th>Likes</th><th>Delinger</th></tr></thead><tbody>
-    ${published.map((p) => `<tr data-post="${p.id}"><td>${esc(p.title)}</td><td>${esc(PLATFORMS[p.platform]?.name)}</td><td>${esc(dateShort(p.published_at || p.scheduled_at || p.created_at))}</td><td>${num(p.views)}</td><td>${num(p.likes)}</td><td>${num(p.shares)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Ingen endnu</td></tr>'}
+    <table class="tbl"><thead><tr><th>Opslag</th><th>Platform</th><th>Dato</th><th>Visninger</th><th title="Andel der blev og så videoen i stedet for at swipe væk (YouTube)">Blev</th><th title="Gennemsnitlig visningsprocent (YouTube)">Set %</th><th>Likes</th><th>Delinger</th></tr></thead><tbody>
+    ${published.map((p) => `<tr data-post="${p.id}"><td>${esc(p.title)}</td><td>${esc(PLATFORMS[p.platform]?.name)}</td><td>${esc(dateShort(p.published_at || p.scheduled_at || p.created_at))}</td><td>${num(p.views)}</td><td>${pct(p.stayed_pct)}</td><td>${pct(p.avg_view_pct)}</td><td>${num(p.likes)}</td><td>${num(p.shares)}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">Ingen endnu</td></tr>'}
     </tbody></table></section>`;
 }
 

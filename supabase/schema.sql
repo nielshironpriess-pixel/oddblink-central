@@ -200,3 +200,7 @@ alter table public.push_subscriptions enable row level security;
 alter table public.app_secrets enable row level security;
 revoke all on public.push_subscriptions from anon, authenticated;
 revoke all on public.app_secrets from anon, authenticated;
+
+-- 22/12: fastholdelse fra YouTube Analytics (blev og så = engagedViews/views; gennemsnitlig visningsprocent)
+alter table public.posts add column if not exists stayed_pct numeric;
+alter table public.posts add column if not exists avg_view_pct numeric;
