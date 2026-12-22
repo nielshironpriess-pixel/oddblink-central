@@ -110,6 +110,26 @@ function postRow(p, { showDay = false } = {}) {
     ${statusChip(p.status)}</button>`;
 }
 
+// Godkendt af priess, men endnu ikke aktiveret på platformen (ChatGPT aktiverer i vidIQ/Studio og sætter status scheduled)
+function awaitingActivation() {
+  return S.posts.filter((p) => p.status === 'approved').sort((a, b) => (a.scheduled_at || '9').localeCompare(b.scheduled_at || '9'));
+}
+function activationCard() {
+  const list = awaitingActivation();
+  if (!list.length) return '';
+  const now = Date.now();
+  const rows = list.map((p) => {
+    const late = p.scheduled_at && new Date(p.scheduled_at).getTime() < now;
+    const note = String(p.review || '').split('\n').find((l) => /^Udgivelse\s*·/.test(l.trim()));
+    const state = late ? '<span class="chip bad">Tiden er gået</span>' : !p.media_url ? '<span class="chip warn">Mangler fil</span>' : '<span class="chip">Venter på ChatGPT</span>';
+    return `<button class="row-item" data-post="${p.id}">
+      <span class="time">${p.scheduled_at ? `${esc(dateShort(p.scheduled_at))} · ${esc(time(p.scheduled_at))}` : '—'}</span>
+      <span class="grow"><b>${esc(p.title || '(uden titel)')}</b><small>${plat(p.platform)}${note ? ` · ${esc(note.trim().replace(/^Udgivelse\s*·\s*/, '').slice(0, 90))}` : ''}</small></span>${state}</button>`;
+  }).join('');
+  return `<section class="glass card span2 activation">
+    <div class="card-head"><h2>Mangler aktivering · ${list.length}</h2><span class="muted small">Godkendt af dig, ChatGPT sætter dem i kø på platformen</span></div>${rows}</section>`;
+}
+
 // 2 dage frem: hver dag skal have alle fire faste formater. Rød = hul, gul = i produktion, grøn = klar
 function pipelineCard() {
   const t = S.settings.daily_targets || {};
@@ -244,6 +264,7 @@ function viewOverblik() {
       <div class="card-head"><h2>Til gennemsyn</h2>${review.length ? '<button class="btn primary small" data-act="round">Godkend-runde</button>' : '<button class="link" data-go="kladder">Kladder</button>'}</div>
       ${review.length ? review.map((p) => postRow(p)).join('') : '<p class="muted">Intet venter på dig.</p>'}
     </section>
+    ${activationCard()}
     ${workshopCard()}
     <section class="glass card">
       <div class="card-head"><h2>Agenterne lige nu</h2><button class="link" data-go="agenter">Agenter</button></div>
@@ -756,7 +777,7 @@ function roundHtml(list, i) {
     ${main.review ? `<p class="review-line small">${ic('check')} ${esc(main.review.slice(0, 400))}</p>` : ''}
     <label>Kommentar til ChatGPT (kun hvis den skal rettes)<textarea name="comment" rows="2" placeholder="Fx: kortere hook, andet billede på slide 2"></textarea></label>
     <div class="row end round-btns"><button class="btn" value="skip" formnovalidate>Spring over</button><button class="btn danger" value="fix" formnovalidate>Ret</button><span class="grow"></span>
-      <button class="btn primary" value="ok">${ic('check')} Godkend${g.length > 1 ? ` alle ${g.length}` : ''}</button></div>`;
+      <button class="btn primary" value="ok">${ic('check')} Godkend og planlæg${g.length > 1 ? ` (${g.length})` : ''}</button></div>`;
 }
 function openRound() {
   const list = reviewStories();
@@ -768,6 +789,10 @@ function openRound() {
       // Kun status ændres: et nyere medielink fra agenten bliver aldrig overskrevet
       for (const p of g) await api.save('posts', { id: p.id, status: 'approved' });
       await api.log('approve_post', `Godkendte "${g[0].title}" (${g.map((p) => PLATFORMS[p.platform]?.name || p.platform).join(', ')})`, 'post', g[0].id);
+      // Bestil aktiveringen med det samme, så ChatGPT sætter opslagene i kø på platformene ved næste kørsel
+      const when = (p) => (p.scheduled_at ? `${dateShort(p.scheduled_at)} kl. ${time(p.scheduled_at)}` : 'første ledige plads (intet tidspunkt sat)');
+      await api.save('tasks', { title: `Aktivér: ${g[0].title}`, assignee: 'chatgpt', created_by: 'priess',
+        details: `priess har godkendt og vil have dem planlagt:\n${g.map((p) => `#${p.id} ${PLATFORMS[p.platform]?.name || p.platform} · ${when(p)}`).join('\n')}\nSæt dem i kø på platformen (vidIQ/Studio/Meta/TikTok) med præcis den godkendte fil og tekst. Sæt derefter status scheduled og skriv første linje i review som "Udgivelse · <hvor> · <tid> · <id/link>". Ingen dubletter. Kan et opslag ikke aktiveres, så meld opgaven blokeret med grunden.` }).catch(() => {});
       done += 1;
     } else if (action === 'fix') {
       const c = String(f.get('comment') || '').trim();

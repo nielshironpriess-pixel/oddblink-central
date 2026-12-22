@@ -722,3 +722,6 @@ html.sheet-open .blob { animation-play-state: paused; }
 .conn .bad { color: var(--red); }
 @media (max-width: 900px) { .conn .conn-row { grid-template-columns: 1fr auto; } .conn .conn-row small { grid-column: 1 / -1; grid-row: 2; } }
 .conn .card-head .btn { white-space: nowrap; }
+.chip.bad { background: rgba(230, 1, 19, .12); color: #b3000f; }
+.chip.warn { background: rgba(255, 170, 0, .18); color: #8a5300; }
+.activation .card-head { flex-wrap: wrap; gap: 4px 12px; }
