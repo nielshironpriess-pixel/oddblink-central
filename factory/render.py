@@ -9,7 +9,7 @@ Kører i GitHub Actions (se .github/workflows/fabrik.yml), uden priess' Mac:
 
 Lokal test uden database:  python factory/render.py --demo
 """
-import argparse, io, json, math, os, re, subprocess, sys, tempfile, urllib.parse, urllib.request, uuid, datetime as dt
+import argparse, io, json, math, os, re, subprocess, sys, tempfile, urllib.error, urllib.parse, urllib.request, uuid, datetime as dt
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
@@ -20,7 +20,20 @@ SR = 24000
 RED, DEEP, INK, PAPER = (230, 1, 19), (90, 0, 10), (14, 8, 10), (240, 229, 208)
 SB_URL = os.environ.get('SUPABASE_URL', 'https://oysfkjpjxhazyyaidxdl.supabase.co')
 SB_KEY = os.environ.get('SUPABASE_SERVICE_ROLE_KEY', '')
-UA = {'User-Agent': 'OddBlinkFactory/1.0 (video tool)'}
+UA = {'User-Agent': 'OddBlinkFactory/1.1 (https://github.com/nielshironpriess-pixel/oddblink-central; video tool)'}
+
+
+def get(url, timeout=60, tries=4):
+    """GET med høflige genforsøg: Wikimedia svarer 429, hvis man spørger for hurtigt."""
+    import time
+    for n in range(tries):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 503) or n == tries - 1:
+                raise
+            time.sleep(min(10, int(e.headers.get('Retry-After') or 0) or 2 * (n + 1)))
 
 
 # ---------- Supabase ----------
@@ -100,13 +113,12 @@ def beat(seconds):
 def commons_url(u):
     m = re.search(r'commons\.wikimedia\.org/wiki/(File:[^?#]+)', u)
     if not m:
-        return u if re.search(r'\.(jpe?g|png|webp)(\?|$)', u, re.I) else None
+        return [u] if re.search(r'\.(jpe?g|png|webp)(\?|$)', u, re.I) else None
     api = ('https://commons.wikimedia.org/w/api.php?action=query&format=json&prop=imageinfo&iiprop=url&iiurlwidth=1400&titles='
            + urllib.parse.quote(urllib.parse.unquote(m.group(1))))
-    with urllib.request.urlopen(urllib.request.Request(api, headers=UA), timeout=30) as r:
-        pages = json.load(r)['query']['pages']
+    pages = json.loads(get(api, 30))['query']['pages']
     info = next(iter(pages.values())).get('imageinfo', [{}])[0]
-    return info.get('thumburl') or info.get('url')
+    return [u for u in (info.get('thumburl'), info.get('url')) if u]
 
 
 def fetch_images(post):
@@ -114,11 +126,18 @@ def fetch_images(post):
     for s in post.get('sources') or []:
         u = s.get('url', '')
         try:
-            img_url = commons_url(u)
-            if not img_url:
+            urls = commons_url(u)
+            if not urls:
                 continue
-            with urllib.request.urlopen(urllib.request.Request(img_url, headers=UA), timeout=60) as r:
-                im = Image.open(io.BytesIO(r.read())).convert('RGB')
+            im = None
+            for img_url in urls:  # først den mindre udgave, ellers originalen
+                try:
+                    im = Image.open(io.BytesIO(get(img_url))).convert('RGB')
+                    break
+                except Exception as e:
+                    print('prøver næste udgave:', img_url, e, file=sys.stderr)
+            if im is None:
+                continue
             credit = re.split(r'\s+•\s+', s.get('title', ''))
             out.append((im, ' · '.join(credit[1:3]) if len(credit) > 1 else credit[0]))
         except Exception as e:  # et dødt billede må ikke stoppe videoen
