@@ -520,17 +520,20 @@ async function markRead() {
 async function newVersion() {
   try {
     const html = await (await fetch('/?v=' + Date.now(), { cache: 'no-store' })).text();
-    const live = html.match(/js\/app\.js\?v=(\d+)/)?.[1];
-    const mine = document.querySelector('script[src*="js/app.js"]')?.src.match(/v=(\d+)/)?.[1];
-    return live && mine && live !== mine;
+    const live = (html.match(/js\/app\.js\?v=(\d+)/)?.[1] || '') + '/' + (html.match(/styles\.css\?v=(\d+)/)?.[1] || '');
+    const mine = (document.querySelector('script[src*="js/app.js"]')?.src.match(/v=(\d+)/)?.[1] || '') + '/' + (document.querySelector('link[href*="styles.css"]')?.href.match(/v=(\d+)/)?.[1] || '');
+    return live !== '/' && live !== mine;
   } catch { return false; }
 }
+// Genindlæs uden om browserens/Mac-appens cache (en almindelig reload kan hente den gamle side igen)
+const hardReload = () => { const t = +sessionStorage.getItem('ob-reload') || 0; if (Date.now() - t < 60000) return location.reload(); sessionStorage.setItem('ob-reload', Date.now()); location.replace(location.pathname + '?v=' + Date.now() + location.hash); };
 document.addEventListener('visibilitychange', async () => {
-  if (document.visibilityState === 'visible' && !document.querySelector('dialog[open]') && await newVersion()) location.reload();
+  if (document.visibilityState === 'visible' && !document.querySelector('dialog[open]') && await newVersion()) hardReload();
 });
+setTimeout(async () => { if (!document.querySelector('dialog[open]') && await newVersion()) hardReload(); }, 1500);
 async function refresh(btn) {
   btn?.classList.add('spin');
-  if (await newVersion()) { toast('Ny udgave af Centralen, genindlæser…'); setTimeout(() => location.reload(), 400); return; }
+  if (await newVersion()) { toast('Ny udgave af Centralen, genindlæser…'); setTimeout(hardReload, 400); return; }
   try {
     Object.assign(S, await api.loadAll());
     api.subscribe(onChange);
