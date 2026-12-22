@@ -1,0 +1,16 @@
+{
+ "id": 0,
+ "title": "Demo karrusel",
+ "platform": "instagram_feed",
+ "script": "01 \u00b7 Sotheby's + Christie's / $18.2 BILLION / Two auction houses just had their best year ever.\n02 \u00b7 Sotheby's / $9.7 BILLION / Its best-ever sales total, reported Dec 17.\n03 \u00b7 Christie's / $8.5 BILLION / Its highest result ever, in its 260th year.\n04 \u00b7 OddBlink Follow me",
+ "sources": [
+  {
+   "title": "Test portrait \u2022 NASA \u2022 PD",
+   "url": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/astronaut.png"
+  },
+  {
+   "title": "Test photo \u2022 scikit-image \u2022 CC0",
+   "url": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.24.0/skimage/data/chelsea.png"
+  }
+ ]
+}

@@ -47,7 +47,7 @@ def siblings(post):
     """Alle versioner (Shorts, TikTok, Reel) af samme historie uden video."""
     t = urllib.parse.quote(post['title'])
     rows = sb('GET', f'/rest/v1/posts?title=eq.{t}&status=in.(draft,review)&select=id,platform,media_url')
-    return [r['id'] for r in rows if not r.get('media_url')] or [post['id']]
+    return [r['id'] for r in rows if not r.get('media_url') and r.get('platform') != 'instagram_feed'] or [post['id']]
 
 
 # ---------- Stemme ----------
@@ -352,6 +352,117 @@ def render(post, out_path):
     return total
 
 
+# ---------- Karrusel til Instagram-feedet (4:5) ----------
+CW, CH = 1080, 1350
+
+
+def slides(script):
+    """'01 · Øverst / STORT TAL / Linje under' -> [(øverst, stort, under)]. Sidste linje 'Follow me' bliver slutbilledet."""
+    out = []
+    for ln in (script or '').splitlines():
+        ln = re.sub(r'^\s*\d{1,2}\s*[·.)-]\s*', '', ln).strip()
+        if not ln:
+            continue
+        parts = [x.strip() for x in ln.split(' / ')]
+        out.append((parts + ['', '', ''])[:3])
+    return out
+
+
+def wrap(d, text, f, width):
+    lines, cur = [], ''
+    for w in text.split():
+        t = (cur + ' ' + w).strip()
+        if d.textlength(t, font=f) > width and cur:
+            lines.append(cur); cur = w
+        else:
+            cur = t
+    return lines + [cur] if cur else lines
+
+
+def fit_font(d, text, width, start, bold=True, max_lines=2):
+    size = start
+    while size > 40:
+        f = font(size, bold)
+        if len(wrap(d, text, f, width)) <= max_lines:
+            return f
+        size -= 6
+    return font(40, bold)
+
+
+def carousel(post, out_dir):
+    sl = slides(post['script'])
+    imgs = fetch_images(post)
+    cuts = [(cutout(im), cr) for im, cr in imgs]
+    bg = background().resize((CW, int(H * CW / W))).crop((0, 120, CW, 120 + CH))
+    logo = Image.open(os.path.join(HERE, '..', 'assets', 'logo-192.png')).convert('RGBA')
+    paths, n = [], len(sl)
+    for i, (top, big, sub) in enumerate(sl):
+        last = i == n - 1 and re.search(r'follow', ' '.join((top, big, sub)), re.I)
+        fr = bg.copy()
+        d = ImageDraw.Draw(fr)
+        d.text((64, 64), 'ODDBLINK', font=font(44), fill=(255, 255, 255))
+        d.text((CW - 64 - d.textlength(f'{i + 1}/{n}', font=font(30, False)), 74), f'{i + 1}/{n}', font=font(30, False), fill=(255, 235, 225))
+        if last:
+            fr.alpha_composite(logo.resize((300, 300)), ((CW - 300) // 2, 380))
+            f = font(96)
+            for j, t in enumerate(['FOLLOW FOR MORE', '@ODDBLINKFACTS']):
+                ff = f if j == 0 else font(54, False)
+                d.text(((CW - d.textlength(t, font=ff)) / 2, 760 + j * 130), t, font=ff, fill=(255, 255, 255), stroke_width=6 if j == 0 else 0, stroke_fill=INK)
+        else:
+            if cuts:
+                cut, credit = cuts[i % len(cuts)]
+                sc = min(1.15, 660 / cut.height, 920 / cut.width)
+                c = cut.resize((int(cut.width * sc), int(cut.height * sc)), Image.LANCZOS).rotate(2 if i % 2 else -2, resample=Image.BICUBIC, expand=True)
+                fr.alpha_composite(c, ((CW - c.width) // 2, 150))
+                if credit:
+                    d.text((64, 812), credit[:80], font=font(24, False), fill=(255, 235, 225))
+            y = 860
+            if top:
+                f = font(34, False)
+                d.text((64, y), top.upper(), font=f, fill=(255, 235, 225)); y += 56
+            if big:
+                f = fit_font(d, numerals(big).upper(), CW - 128, 120)
+                for ln in wrap(d, numerals(big).upper(), f, CW - 128)[:2]:
+                    x = 64
+                    runs = []  # sammenhængende tal/beløb deler én papirlap ("$9.7 BILLION")
+                    for w in ln.split(' '):
+                        hot = bool(NUM.search(w))
+                        if runs and runs[-1][0] == hot:
+                            runs[-1][1].append(w)
+                        else:
+                            runs.append((hot, [w]))
+                    for hot, ws in runs:
+                        t = ' '.join(ws)
+                        bw = d.textlength(t, font=f)
+                        if hot:
+                            d.rectangle([x - 12, y + 10, x + bw + 12, y + f.size + 22], fill=PAPER)
+                            d.text((x, y), t, font=f, fill=RED)
+                        else:
+                            d.text((x, y), t, font=f, fill=(255, 255, 255), stroke_width=7, stroke_fill=INK)
+                        x += bw + d.textlength(' ', font=f) + (12 if hot else 0)
+                    y += int(f.size * 1.18)
+                y += 18
+            if sub:
+                f = font(40, False)
+                for ln in wrap(d, sub, f, CW - 128)[:3]:
+                    d.text((64, y + 10), ln, font=f, fill=(255, 255, 255)); y += 54
+        path = os.path.join(out_dir, f'slide-{i + 1:02d}.jpg')
+        fr.convert('RGB').save(path, quality=92)
+        paths.append(path)
+    return paths
+
+
+def upload_images(paths):
+    base = f"{dt.date.today().isoformat()}/karrusel-{uuid.uuid4()}"
+    urls = []
+    for i, p in enumerate(paths):
+        key = f'{base}-{i + 1:02d}.jpg'
+        with open(p, 'rb') as f:
+            sb('POST', f'/storage/v1/object/media/{key}', raw=f.read(), headers={'Content-Type': 'image/jpeg', 'x-upsert': 'true'})
+        urls.append(f'{SB_URL}/storage/v1/object/public/media/{key}')
+    return urls
+
+
 def upload(path):
     key = f"{dt.date.today().isoformat()}/fabrik-{uuid.uuid4()}.mp4"
     with open(path, 'rb') as f:
@@ -366,8 +477,14 @@ def main():
     ap.add_argument('--demo', action='store_true')
     ap.add_argument('--models', default=os.environ.get('FACTORY_MODELS', os.path.join(HERE, 'models')))
     ap.add_argument('--out', default='out.mp4')
+    ap.add_argument('--demo-carousel', action='store_true')
     a = ap.parse_args()
     MODELS = a.models
+    if a.demo_carousel:
+        post = json.load(open(os.path.join(HERE, 'demo-carousel.json')))
+        os.makedirs(a.out, exist_ok=True)
+        print('\n'.join(carousel(post, a.out)))
+        return
     if a.demo:
         post = json.load(open(os.path.join(HERE, 'demo.json')))
         print('varighed', round(render(post, a.out), 1), 's ->', a.out)
@@ -375,6 +492,17 @@ def main():
     if not SB_KEY:
         sys.exit('SUPABASE_SERVICE_ROLE_KEY mangler (GitHub → Settings → Secrets → Actions)')
     for post in queue(a.post):
+        if post.get('platform') == 'instagram_feed':
+            try:
+                with tempfile.TemporaryDirectory() as tmp:
+                    urls = upload_images(carousel(post, tmp))
+            except Exception as e:
+                print('fejl', post['id'], e, file=sys.stderr)
+                sb('POST', '/rest/v1/activity', {'actor': 'claude', 'action': 'fejl', 'summary': f'Fabrikken kunne ikke lave karrusellen "{post["title"]}": {str(e)[:200]}', 'ref_type': 'post', 'ref_id': post['id']})
+                continue
+            sb('PATCH', f'/rest/v1/posts?id=eq.{post["id"]}', {'media_url': '\n'.join(urls), 'status': 'review', 'review': f'Karrusel lavet af fabrikken ({len(urls)} billeder). Tjek billeder og tal før godkendelse.', 'updated_by': 'claude', 'updated_at': dt.datetime.now(dt.timezone.utc).isoformat()})
+            sb('POST', '/rest/v1/activity', {'actor': 'claude', 'action': 'fabrik', 'summary': f'Fabrikken lavede karrusellen "{post["title"]}" ({len(urls)} billeder). Klar til gennemsyn.', 'ref_type': 'post', 'ref_id': post['id']})
+            continue
         ids = siblings(post)
         print('laver', post['id'], post['title'], '->', ids)
         try:

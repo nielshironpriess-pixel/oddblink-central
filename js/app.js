@@ -542,8 +542,15 @@ const srcText = (arr) => (arr || []).map((s) => (s.title ? `${s.title} | ${s.url
 const parseSrc = (s) => String(s || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [a, b] = l.split('|').map((x) => x.trim()); return b ? { title: a, url: b } : { title: '', url: a }; });
 
 // Videoen øverst i opslaget: afspil den, eller upload den, hvis den mangler
+// En karrusel gemmes som flere links i media_url, adskilt af mellemrum/linjeskift
+const mediaList = (url) => String(url || '').split(/\s+/).filter(Boolean);
 function mediaEmbed(url) {
-  const u = safeUrl(url);
+  const list = mediaList(url);
+  if (list.length > 1) {
+    const imgs = list.map(safeUrl).filter(Boolean);
+    return `<div class="carousel">${imgs.map((u, i) => `<img src="${u}" alt="Billede ${i + 1} af ${imgs.length}" loading="lazy">`).join('')}</div><span class="carousel-n">${imgs.length} billeder · swipe</span>`;
+  }
+  const u = safeUrl(list[0] || url);
   if (!u) return '';
   const yt = u.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,})/);
   if (yt) return `<iframe src="https://www.youtube-nocookie.com/embed/${yt[1]}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`;

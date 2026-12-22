@@ -648,3 +648,9 @@ dialog.modal .modal-head, dialog.modal form > h2:first-child { padding-right: 48
 .modal.round .pre { white-space: pre-wrap; word-break: break-word; }
 .modal.round details summary { cursor: pointer; font-weight: 600; }
 .modal.round .round-btns .btn.primary { min-width: 150px; }
+
+/* Karrusel (Instagram-feed) i opslagets mediefelt */
+.media .carousel { display: flex; width: 100%; overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.media .carousel::-webkit-scrollbar { display: none; }
+.media .carousel img { flex: 0 0 100%; scroll-snap-align: center; aspect-ratio: 4 / 5; max-height: 62vh; object-fit: contain; }
+.media .carousel-n { position: absolute; left: 10px; top: 10px; padding: 4px 10px; border-radius: 99px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; }
