@@ -194,5 +194,6 @@ export async function connStatus(q) {
     const c = await loadConn(q, p);
     out[p] = { name: P.name, configured: P.configured(), connected: !!c, account: c?.account || null, last_sync: c?.last_sync || null, error: c?.last_error || null };
   }
+  out.zernio = { configured: !!String(process.env.ZERNIO_API_KEY || '').trim() };
   return out;
 }

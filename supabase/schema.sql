@@ -219,3 +219,4 @@ select cron.schedule('oddblink-publish', '*/5 * * * *', $$
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-key', (select value->>'key' from public.app_secrets where key = 'cron_key')),
     body := '{}'::jsonb, timeout_milliseconds := 60000)
 $$);
+alter table public.posts add column if not exists publish_ref text;

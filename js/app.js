@@ -381,12 +381,13 @@ function connCard() {
     const x = c[k] || {};
     const state = x.connected ? (x.error ? `<span class="bad">Fejl: ${esc(x.error)}</span>` : `Forbundet${x.account ? ` som <b>${esc(x.account)}</b>` : ''}${x.last_sync ? ` · tal hentet ${esc(ago(x.last_sync))}` : ''}`) : x.configured ? 'Klar til at forbinde' : 'Mangler app-nøgler (se guiden)';
     const btn = x.connected ? `<button class="btn small" data-conn-off="${k}">Afbryd</button>` : `<button class="btn ${x.configured ? 'primary' : ''} small" data-conn="${k}" ${x.configured ? '' : 'disabled'}>Forbind</button>`;
-    const auto = x.connected && k !== 'instagram' ? `<label class="auto-toggle"><input type="checkbox" data-autopost="${k}" ${S.settings?.autopost?.[k] ? 'checked' : ''}> Centralen poster selv</label>` : '';
+    const auto = (x.connected && k !== 'instagram') || (k === 'instagram' && c.zernio?.configured) ? `<label class="auto-toggle"><input type="checkbox" data-autopost="${k}" ${S.settings?.autopost?.[k] ? 'checked' : ''}> Centralen poster selv</label>` : '';
     return `<div class="conn-row"><span class="plat ${{ youtube: 'yt', tiktok: 'tt', instagram: 'ig' }[k]}"><i>${{ youtube: ic('play'), tiktok: ic('note'), instagram: ic('camera') }[k]}</i>${esc(x.name || k)}</span><small class="muted">${state}</small>${auto}${btn}</div>`;
   }).join('');
   const any = ['youtube', 'instagram', 'tiktok'].some((k) => c[k]?.connected);
+  const via = c.zernio?.configured ? '<p class="muted small"><b>Postering via Zernio er klar.</b> Fejler Zernio, prøver Centralen sin egen app (YouTube og TikTok).</p>' : '<p class="muted small">Postering via Zernio: læg ZERNIO_API_KEY i Vercel for offentlig udgivelse med det samme. Indtil da bruger Centralen sin egen app (YouTube privat, TikTok i indbakken).</p>';
   return `<section class="glass card conn"><div class="card-head"><h2>Direkte tal fra platformene</h2>${any ? '<button class="btn small" data-conn-sync>Hent tal nu</button>' : ''}</div>
-    <p class="muted small">Log ind via platformens eget vindue. Agenterne henter tallene ved hver kørsel. Med "Centralen poster selv" sender Centralen dine godkendte videoer på det planlagte tidspunkt, og intet går ud uden dit Godkend.</p>${rows}</section>`;
+    <p class="muted small">Log ind via platformens eget vindue. Agenterne henter tallene ved hver kørsel. Med "Centralen poster selv" sender Centralen dine godkendte videoer på det planlagte tidspunkt, og intet går ud uden dit Godkend.</p>${via}${rows}</section>`;
 }
 document.addEventListener('change', async (e) => {
   const t = e.target.closest('[data-autopost]');
@@ -421,7 +422,7 @@ function viewStrategi() {
 }
 
 // Poster Centralen selv på denne platform? (slås til under Statistik)
-const AUTO_FAM = { youtube_shorts: 'youtube', tiktok: 'tiktok' };
+const AUTO_FAM = { youtube_shorts: 'youtube', tiktok: 'tiktok', instagram_reel: 'instagram', instagram_feed: 'instagram' };
 const autoFor = (platform) => !!(AUTO_FAM[platform] && S.settings?.autopost?.[AUTO_FAM[platform]]);
 const PUB_STATE = { uploading: 'Centralen sender videoen nu', done: 'Udgivet af Centralen', private: 'Uploadet, men låst som privat: gør den offentlig i YouTube Studio', inbox: 'Ligger i TikTok-indbakken: åbn TikTok og tryk Post', error: 'Upload fejlede' };
 
