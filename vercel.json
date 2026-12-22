@@ -122,6 +122,9 @@
     },
     "api/connect.js": {
       "maxDuration": 60
+    },
+    "api/publish.js": {
+      "maxDuration": 300
     }
   }
 }

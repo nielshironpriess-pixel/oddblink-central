@@ -127,7 +127,7 @@ const dkMidnight = (day) => {
   const h = Number(offset);
   return new Date(Date.parse(`${day}T00:00:00Z`) - h * 3600 * 1000).toISOString();
 };
-const POST_LIST = 'id,platform,status,title,hook,scheduled_at,published_at,views,likes,shares,post_url,updated_by,updated_at';
+const POST_LIST = 'id,platform,status,title,hook,scheduled_at,published_at,views,likes,shares,post_url,updated_by,updated_at,autopost,publish_state';
 
 // Beskeder til agenten: fra andre end den selv, til den selv eller til begge
 async function inbox(q, actor, limit = 30) {
@@ -170,7 +170,7 @@ const autoPull = (q, p, actor) => { if (p?.media_url && driveId(p.media_url)) wa
 
 // Pipelinen: priess vil altid være 2 dage frem med mindst ét Instagram-opslag, én Instagram-reel, én TikTok og én YouTube Short pr. dag
 export const PIPELINE = ['instagram_feed', 'instagram_reel', 'tiktok', 'youtube_shorts'];
-export const PIPELINE_RULE = 'Vi skal altid være 2 dage frem: i dag, i morgen og i overmorgen skal hver nå dagsmålet for instagram_feed, instagram_reel, tiktok og youtube_shorts (mindst 1). Opdeling fra 22/12 (priess): tænk i HISTORIER. 4 historier om dagen: hver historie bliver til én video på youtube_shorts, tiktok og instagram_reel PLUS sit eget instagram_feed-opslag (karrusel) om samme historie. Claude skriver hver historie (én kladde pr. platform med samme titel, kilder og Commons-fotos) og giver ChatGPT én opgave pr. historie: "Producér: <titel> (opslag #id …)". ChatGPT laver én video til alle tre videoplatforme og én karrusel, uploader dem direkte i Centralen (get_upload_link) og sætter status review. Lav ikke versioner i Drev uden at opdatere Centralen. Videofabrikken på GitHub (#fabrik) bruges kun, når priess har godkendt dens kvalitet. priess godkender én gang pr. historie.';
+export const PIPELINE_RULE = 'Vi skal altid være 2 dage frem: i dag, i morgen og i overmorgen skal hver nå dagsmålet for instagram_feed, instagram_reel, tiktok og youtube_shorts (mindst 1). Opdeling fra 22/12 (priess): tænk i HISTORIER. 4 historier om dagen: hver historie bliver til én video på youtube_shorts, tiktok og instagram_reel PLUS sit eget instagram_feed-opslag (karrusel) om samme historie. Claude skriver hver historie (én kladde pr. platform med samme titel, kilder og Commons-fotos) og giver ChatGPT én opgave pr. historie: "Producér: <titel> (opslag #id …)". ChatGPT laver én video til alle tre videoplatforme og én karrusel, uploader dem direkte i Centralen (get_upload_link) og sætter status review. Lav ikke versioner i Drev uden at opdatere Centralen. Videofabrikken på GitHub (#fabrik) bruges kun, når priess har godkendt dens kvalitet. priess godkender én gang pr. historie. CENTRALEN POSTER SELV (fra 22/12): opslag med autopost=true sender Centralen selv til platformen på det planlagte tidspunkt, når priess har godkendt dem. Dem må ChatGPT ALDRIG uploade, planlægge eller aktivere i vidIQ/Studio/TikTok (så bliver der dubletter). publish_state viser status: uploading, done, private (YouTube har låst den som privat indtil audit), inbox (ligger i TikTok-indbakken), error (se publish_error; meld det til priess).';
 async function pipeline(q, settings) {
   const t = settings?.daily_targets || {};
   const from = dkMidnight(dkDay(0)); const to = dkMidnight(dkDay(3));
@@ -245,8 +245,13 @@ export const HANDLERS = {
     const row = pick(a, POST_FIELDS);
     if (row.status === 'approved') throw new Error('Kun priess kan godkende et opslag. Sæt det til review i stedet.');
     checkMedia(row);
-    const prev = row.status ? await q.one(`posts?id=eq.${Math.trunc(a.id)}&select=status,media_url`) : undefined;
+    const prev = row.status || row.media_url != null ? await q.one(`posts?id=eq.${Math.trunc(a.id)}&select=status,media_url,autopost,publish_state`) : undefined;
     checkSchedule(row, prev);
+    // Ny fil på et godkendt opslag, som Centralen selv skal poste: priess skal se og godkende den nye fil først
+    if (row.media_url != null && prev?.autopost && prev.status === 'approved' && row.media_url !== prev.media_url) {
+      if (prev.publish_state === 'uploading') throw new Error('Centralen er ved at uploade opslaget lige nu. Prøv igen om et par minutter.');
+      Object.assign(row, { status: 'review', autopost: false });
+    }
     const before = prev?.status;
     const p = await q.patch(`posts?id=eq.${Math.trunc(a.id)}`, { ...row, updated_by: actor, updated_at: new Date().toISOString() });
     if (!p) throw new Error('Opslaget findes ikke');

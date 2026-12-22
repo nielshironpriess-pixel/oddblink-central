@@ -727,3 +727,4 @@ html.sheet-open .blob { animation-play-state: paused; }
 .activation .card-head { flex-wrap: wrap; gap: 4px 12px; }
 .tbl .good { color: #1e7b34; font-weight: 700; }
 .tbl .bad { color: #c8102e; font-weight: 700; }
+.auto-toggle{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;white-space:nowrap;margin-right:8px} .note.bad{color:#c8102e}

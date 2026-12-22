@@ -381,12 +381,20 @@ function connCard() {
     const x = c[k] || {};
     const state = x.connected ? (x.error ? `<span class="bad">Fejl: ${esc(x.error)}</span>` : `Forbundet${x.account ? ` som <b>${esc(x.account)}</b>` : ''}${x.last_sync ? ` · tal hentet ${esc(ago(x.last_sync))}` : ''}`) : x.configured ? 'Klar til at forbinde' : 'Mangler app-nøgler (se guiden)';
     const btn = x.connected ? `<button class="btn small" data-conn-off="${k}">Afbryd</button>` : `<button class="btn ${x.configured ? 'primary' : ''} small" data-conn="${k}" ${x.configured ? '' : 'disabled'}>Forbind</button>`;
-    return `<div class="conn-row"><span class="plat ${{ youtube: 'yt', tiktok: 'tt', instagram: 'ig' }[k]}"><i>${{ youtube: ic('play'), tiktok: ic('note'), instagram: ic('camera') }[k]}</i>${esc(x.name || k)}</span><small class="muted">${state}</small>${btn}</div>`;
+    const auto = x.connected && k !== 'instagram' ? `<label class="auto-toggle"><input type="checkbox" data-autopost="${k}" ${S.settings?.autopost?.[k] ? 'checked' : ''}> Centralen poster selv</label>` : '';
+    return `<div class="conn-row"><span class="plat ${{ youtube: 'yt', tiktok: 'tt', instagram: 'ig' }[k]}"><i>${{ youtube: ic('play'), tiktok: ic('note'), instagram: ic('camera') }[k]}</i>${esc(x.name || k)}</span><small class="muted">${state}</small>${auto}${btn}</div>`;
   }).join('');
   const any = ['youtube', 'instagram', 'tiktok'].some((k) => c[k]?.connected);
   return `<section class="glass card conn"><div class="card-head"><h2>Direkte tal fra platformene</h2>${any ? '<button class="btn small" data-conn-sync>Hent tal nu</button>' : ''}</div>
-    <p class="muted small">Log ind via platformens eget vindue. Centralen får kun lov at læse tal, aldrig at poste. Agenterne henter tallene ved hver kørsel.</p>${rows}</section>`;
+    <p class="muted small">Log ind via platformens eget vindue. Agenterne henter tallene ved hver kørsel. Med "Centralen poster selv" sender Centralen dine godkendte videoer på det planlagte tidspunkt, og intet går ud uden dit Godkend.</p>${rows}</section>`;
 }
+document.addEventListener('change', async (e) => {
+  const t = e.target.closest('[data-autopost]');
+  if (!t) return;
+  const autopost = { ...(S.settings.autopost || {}), [t.dataset.autopost]: t.checked };
+  try { await api.save('settings', { id: 1, autopost }); S.settings.autopost = autopost; toast(t.checked ? 'Centralen poster nu selv dine godkendte videoer her' : 'Slået fra: ChatGPT poster som før'); }
+  catch (err) { t.checked = !t.checked; toast(err.message, true); }
+});
 document.addEventListener('click', async (e) => {
   const on = e.target.closest('[data-conn]'); const off = e.target.closest('[data-conn-off]'); const sync = e.target.closest('[data-conn-sync]');
   if (!on && !off && !sync) return;
@@ -411,6 +419,11 @@ function viewStrategi() {
     <div class="toolbar"><button class="btn primary">Gem</button>${s.updated_by ? `<span class="muted small">Sidst ændret af ${who(s.updated_by)}</span>` : ''}</div>
   </form>`;
 }
+
+// Poster Centralen selv på denne platform? (slås til under Statistik)
+const AUTO_FAM = { youtube_shorts: 'youtube', tiktok: 'tiktok' };
+const autoFor = (platform) => !!(AUTO_FAM[platform] && S.settings?.autopost?.[AUTO_FAM[platform]]);
+const PUB_STATE = { uploading: 'Centralen sender videoen nu', done: 'Udgivet af Centralen', private: 'Uploadet, men låst som privat: gør den offentlig i YouTube Studio', inbox: 'Ligger i TikTok-indbakken: åbn TikTok og tryk Post', error: 'Upload fejlede' };
 
 function activityList(limit = 50) {
   const list = S.activity.slice(0, limit);
@@ -700,6 +713,7 @@ function openPost(id) {
   const sources = (p.sources || []).filter((s) => safeUrl(s.url)).map((s) => `<a href="${safeUrl(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a>`).join(' · ');
   modal(`<div class="modal-head"><h2>${id ? esc(p.title || 'Opslag') : 'Nyt opslag'}</h2>${id ? `<small class="muted">Oprettet af ${who(p.created_by)} · sidst ændret af ${who(p.updated_by)}</small>` : ''}</div>
     ${id ? mediaBlock(p) : ''}
+    ${p.publish_state ? `<div class="note ${p.publish_state === 'error' ? 'bad' : ''}"><b>Centralen poster:</b> ${esc(PUB_STATE[p.publish_state] || p.publish_state)}${p.publish_error ? ` · ${esc(p.publish_error)}` : ''}</div>` : p.autopost && p.status === 'approved' ? `<div class="note"><b>Centralen poster selv</b> på det planlagte tidspunkt.</div>` : ''}
     ${p.review ? `<div class="note">${ic('check')} <b>Kvalitetskontrol:</b> ${esc(p.review)}</div>` : ''}
     <div class="two">${select('Platform', 'platform', PLATFORMS, p.platform)}${select('Status', 'status', POST_STATUS, p.status)}</div>
     ${field('Titel', 'title', p.title)}${field('Hook (første sekunder)', 'hook', p.hook, 'textarea', 2)}
@@ -721,7 +735,7 @@ function openPost(id) {
       scheduled_at: f.get('scheduled_at') ? new Date(f.get('scheduled_at')).toISOString() : null, post_url: f.get('post_url'), media_url: f.get('media_url'),
       views: Number(f.get('views')) || 0, likes: Number(f.get('likes')) || 0, comments: Number(f.get('comments')) || 0, shares: Number(f.get('shares')) || 0, notes: f.get('notes'),
     };
-    if (action === 'approve') row.status = 'approved';
+    if (action === 'approve') { row.status = 'approved'; row.autopost = autoFor(row.platform); }
     if (action === 'reject') row.status = 'rejected';
     if (!id) { delete row.id; row.created_by = 'priess'; }
     const saved = await run(() => api.save('posts', row), action === 'approve' ? 'Godkendt' : 'Gemt');
@@ -783,12 +797,13 @@ function openRound() {
     const g = list[i];
     if (action === 'ok') {
       // Kun status ændres: et nyere medielink fra agenten bliver aldrig overskrevet
-      for (const p of g) await api.save('posts', { id: p.id, status: 'approved' });
+      for (const p of g) await api.save('posts', { id: p.id, status: 'approved', autopost: autoFor(p.platform) });
       await api.log('approve_post', `Godkendte "${g[0].title}" (${g.map((p) => PLATFORMS[p.platform]?.name || p.platform).join(', ')})`, 'post', g[0].id);
       // Bestil aktiveringen med det samme, så ChatGPT sætter opslagene i kø på platformene ved næste kørsel
       const when = (p) => (p.scheduled_at ? `${dateShort(p.scheduled_at)} kl. ${time(p.scheduled_at)}` : 'første ledige plads (intet tidspunkt sat)');
-      await api.save('tasks', { title: `Aktivér: ${g[0].title}`, assignee: 'chatgpt', created_by: 'priess',
-        details: `priess har godkendt og vil have dem planlagt:\n${g.map((p) => `#${p.id} ${PLATFORMS[p.platform]?.name || p.platform} · ${when(p)}`).join('\n')}\nSæt dem i kø på platformen (vidIQ/Studio/Meta/TikTok) med præcis den godkendte fil og tekst. Sæt derefter status scheduled og skriv første linje i review som "Udgivelse · <hvor> · <tid> · <id/link>". Ingen dubletter. Kan et opslag ikke aktiveres, så meld opgaven blokeret med grunden.` }).catch(() => {});
+      const manual = g.filter((p) => !autoFor(p.platform));
+      if (manual.length) await api.save('tasks', { title: `Aktivér: ${g[0].title}`, assignee: 'chatgpt', created_by: 'priess',
+        details: `priess har godkendt og vil have dem planlagt:\n${manual.map((p) => `#${p.id} ${PLATFORMS[p.platform]?.name || p.platform} · ${when(p)}`).join('\n')}\nSæt dem i kø på platformen (vidIQ/Studio/Meta/TikTok) med præcis den godkendte fil og tekst. Sæt derefter status scheduled og skriv første linje i review som "Udgivelse · <hvor> · <tid> · <id/link>". Ingen dubletter. Kan et opslag ikke aktiveres, så meld opgaven blokeret med grunden.${manual.length < g.length ? `\nRør IKKE ${g.filter((p) => autoFor(p.platform)).map((p) => `#${p.id}`).join(', ')}: dem poster Centralen selv.` : ''}` }).catch(() => {});
       done += 1;
     } else if (action === 'fix') {
       const c = String(f.get('comment') || '').trim();

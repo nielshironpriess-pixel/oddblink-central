@@ -204,3 +204,18 @@ revoke all on public.app_secrets from anon, authenticated;
 -- 22/12: fastholdelse fra YouTube Analytics (blev og så = engagedViews/views; gennemsnitlig visningsprocent)
 alter table public.posts add column if not exists stayed_pct numeric;
 alter table public.posts add column if not exists avg_view_pct numeric;
+
+-- ---------- Centralen poster selv (22/12) ----------
+alter table public.posts add column if not exists autopost boolean not null default false;
+alter table public.posts add column if not exists publish_state text check (publish_state in ('uploading','done','private','inbox','error'));
+alter table public.posts add column if not exists publish_error text;
+alter table public.settings add column if not exists autopost jsonb not null default '{"youtube":false,"tiktok":false,"tiktok_mode":"inbox"}';
+-- Tidsplan: hvert 5. minut kalder databasen /api/publish med en hemmelig nøgle, som kun serveren kender
+create extension if not exists pg_cron;
+create extension if not exists pg_net;
+insert into public.app_secrets (key, value) values ('cron_key', jsonb_build_object('key', encode(gen_random_bytes(24), 'hex'))) on conflict (key) do nothing;
+select cron.schedule('oddblink-publish', '*/5 * * * *', $$
+  select net.http_post(url := 'https://oddblink-central.vercel.app/api/publish',
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-key', (select value->>'key' from public.app_secrets where key = 'cron_key')),
+    body := '{}'::jsonb, timeout_milliseconds := 60000)
+$$);

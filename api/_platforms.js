@@ -1,4 +1,4 @@
-// Officielle platform-API'er (fase 1: kun læsning af statistik).
+// Officielle platform-API'er: statistik (læsning) og upload af godkendte opslag (se _publish.js).
 // Nøglerne til de tre udvikler-apps ligger som miljøvariabler på Vercel; brugernes tokens gemmes i
 // tabellen app_secrets (nøgle conn:<platform>), som kun serveren kan læse. Intet herfra sendes til appen.
 import { today } from './_lib.js';
@@ -33,7 +33,7 @@ export const PLATFORMS = {
     configured: () => !!(env('GOOGLE_CLIENT_ID') && env('GOOGLE_CLIENT_SECRET')),
     authUrl: (redirect, state) => `https://accounts.google.com/o/oauth2/v2/auth?${form({
       client_id: env('GOOGLE_CLIENT_ID'), redirect_uri: redirect, response_type: 'code', state,
-      scope: 'https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly', access_type: 'offline', prompt: 'select_account consent',
+      scope: 'https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/yt-analytics.readonly', access_type: 'offline', prompt: 'select_account consent',
     })}`,
     async exchange(code, redirect) {
       const j = await getJson('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -121,7 +121,7 @@ export const PLATFORMS = {
     configured: () => !!(env('TIKTOK_CLIENT_KEY') && env('TIKTOK_CLIENT_SECRET')),
     authUrl: (redirect, state) => `https://www.tiktok.com/v2/auth/authorize/?${form({
       client_key: env('TIKTOK_CLIENT_KEY'), redirect_uri: redirect, response_type: 'code', state,
-      scope: 'user.info.basic,user.info.stats,video.list',
+      scope: 'user.info.basic,user.info.stats,video.list,video.upload,video.publish',
     })}`,
     async exchange(code, redirect) {
       const j = await getJson('https://open.tiktokapis.com/v2/oauth/token/', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
