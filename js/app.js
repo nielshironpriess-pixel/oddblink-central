@@ -230,7 +230,7 @@ function viewOverblik() {
     <section class="glass card span2 hero">
       <span class="hero-arc" aria-hidden="true"></span><img class="hero-bird" src="assets/bird.png" alt="" aria-hidden="true">
       <div class="label">${ic('eye')} SAMLEDE VISNINGER</div><div class="big">${num(totalViews || published.reduce((a, p) => a + p.views, 0))}</div>
-      <div class="muted">${published.length} opslag på tværs af 3 kanaler</div>
+      <div class="muted">${published.length} opslag på tværs af 3 kanaler · ${(() => { const u = Object.values(st).map((r) => r.updated_at || '').sort().pop(); return u ? `tal fra ${esc(ago(u))}` : 'ingen tal endnu'; })()}</div>
       <div class="channels">${Object.entries(CHANNELS).map(([k, n]) => `<div class="ch"><b>${n}</b><span>${num(st[k]?.views)} visninger</span>
         <div class="bar"><i style="width:${Math.min(100, ((st[k]?.followers || 0) / (goals[k] || 1000)) * 100)}%"></i></div>
         <small>${num(st[k]?.followers)} / ${num(goals[k] || 1000)} følgere</small></div>`).join('')}</div>
