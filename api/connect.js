@@ -3,11 +3,12 @@
 //   POST {action:"start", platform}   -> adressen til platformens eget login-vindue
 //   POST {action:"sync"}              -> hent tal nu
 //   POST {action:"disconnect", platform}
-//   GET  ?step=callback&p=...         -> platformen sender priess tilbage hertil efter login
-import { db, body, bearer, baseUrl, whoAmI, randomToken } from './_lib.js';
+//   GET  /connect/<platform>/callback -> platformen sender priess tilbage hertil efter login
+import { db, body, bearer, whoAmI, randomToken } from './_lib.js';
 import { PLATFORMS, syncAll, connStatus, saveConn } from './_platforms.js';
 
-const redirectFor = (req, p) => `${baseUrl(req)}/api/connect?step=callback&p=${p}`;
+// Fast adresse (skal stå præcis sådan i hver platforms udvikler-app)
+const redirectFor = (req, p) => `${(process.env.PUBLIC_URL || 'https://oddblink-central.vercel.app').replace(/\/+$/, '')}/connect/${p}/callback`;
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');

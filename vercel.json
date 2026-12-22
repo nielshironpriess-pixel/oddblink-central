@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/connect/:p/callback",
+      "destination": "/api/connect?step=callback&p=:p"
+    },
+    {
       "source": "/mcp",
       "destination": "/api/mcp"
     },
