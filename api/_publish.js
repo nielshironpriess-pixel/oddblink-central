@@ -101,6 +101,7 @@ async function viaZernio(p, fam) {
   const urls = String(p.media_url || '').split('\n').map((x) => x.trim()).filter((x) => /^https:\/\//.test(x));
   if (!urls.length) throw new Error('Opslaget har ingen fil i Centralen');
   const isVideo = (u) => /\.(mp4|mov|webm)(\?|$)/i.test(u);
+  if (p.platform === 'instagram_feed' && urls.some(isVideo)) throw new Error('Karrusellen har en MP4 i stedet for billeder: læg JPG-filerne i Centralen (én URL pr. linje)');
   const body = {
     content: clip([p.caption, tags(p)].filter(Boolean).join(fam === 'youtube' ? '\n\n' : ' '), fam === 'tiktok' ? 2200 : 4900),
     mediaItems: (p.platform === 'instagram_feed' ? urls.slice(0, 10) : urls.slice(0, 1)).map((url) => ({ url, type: isVideo(url) ? 'video' : 'image' })),
