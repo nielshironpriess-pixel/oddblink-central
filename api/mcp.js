@@ -84,8 +84,8 @@ export const TOOLS = [
   { name: 'list_messages', title: 'Læs beskeder', readOnly: false,
     description: 'Læs beskeder fra priess (og den anden agent) til dig. Standard: kun ulæste; de markeres som læst. Svar med send_message.',
     inputSchema: { type: 'object', properties: { include_read: { type: 'boolean', description: 'Tag også læste beskeder med (seneste samtale)' }, limit: int('Maks antal (standard 30)') } } },
-  { name: 'get_upload_link', title: 'Få et upload-link til en video', description: 'Lav et link, du kan uploade den færdige video (mp4/mov) til, så priess kan se den direkte i opslaget i Centralen og godkende den. Upload filen med HTTP PUT til upload_url (fx: curl -X PUT -H "Content-Type: video/mp4" --data-binary @video.mp4 "<upload_url>"). Når post_id er givet, sættes media_url på opslaget til public_url med det samme. Kan du ikke uploade selv, så læg i stedet et offentligt link (fx Google Drive, delt med "alle med linket") i media_url med update_post.',
-    inputSchema: { type: 'object', properties: { post_id: int('Opslaget, videoen hører til'), filename: str('Filnavn, fx airbnb-short.mp4') }, required: ['filename'] } },
+  { name: 'get_upload_link', title: 'Få et upload-link til en video eller et billede', description: 'Lav et link, du kan uploade en færdig fil til (video mp4/mov ELLER billede jpg/png til karruseller), så priess kan se den direkte i opslaget i Centralen og godkende den. Upload filen med HTTP PUT til upload_url, fx: curl -X PUT -H "Content-Type: video/mp4" --data-binary @video.mp4 "<upload_url>" eller curl -X PUT -H "Content-Type: image/jpeg" --data-binary @01.jpg "<upload_url>". Når post_id er givet: en video ERSTATTER media_url; et billede (jpg/png) LÆGGES TIL som en ny linje i media_url. Til en karrusel: kald get_upload_link én gang pr. billede i rækkefølge (01, 02, …, Follow sidst) med samme post_id, så bygger Centralen selv listen. Sæt reset: true på det første billede for at starte en ny liste. Kan du ikke uploade selv, så læg i stedet et offentligt link (fx Google Drive, delt med "alle med linket") i media_url med update_post.',
+    inputSchema: { type: 'object', properties: { post_id: int('Opslaget, filen hører til'), filename: str('Filnavn, fx airbnb-short.mp4 eller bucks-01.jpg'), reset: { type: 'boolean', description: 'Kun billeder: tøm media_url først (brug på karrusellens første billede)' } }, required: ['filename'] } },
   { name: 'get_pipeline', title: 'Se pipelinen (2 dage frem)', readOnly: true, description: 'Vis i dag, i morgen og i overmorgen: hvilke af de fire faste formater (Instagram-opslag, Instagram-reel, TikTok, YouTube Short) der er dækket, og hvor der er huller eller mangler video.',
     inputSchema: { type: 'object', properties: {} } },
   { name: 'import_media', title: 'Hent video ind i Centralen', description: 'Hent videoen/billedet fra et link (fx Google Drev) ind i Centralen, så priess kan afspille den direkte i opslaget. Sker automatisk, når media_url er et Drev-link; brug dette til at prøve igen. Drev-filen eller -mappen skal være delt som "Alle med linket kan se".',
@@ -349,14 +349,25 @@ export const HANDLERS = {
 
   async get_upload_link(q, a, actor) {
     const ext = (String(a.filename || '').match(/\.(mp4|mov|m4v|webm|jpg|jpeg|png)$/i)?.[1] || 'mp4').toLowerCase();
+    const isImage = /^(jpg|jpeg|png)$/.test(ext);
     const path = `${today()}/${a.post_id ? `post-${Math.trunc(a.post_id)}-` : ''}${randomToken(8)}.${ext}`;
     const link = await signedUpload(path);
     if (a.post_id) {
-      const p = await q.patch(`posts?id=eq.${Math.trunc(a.post_id)}`, { media_url: link.public_url, updated_by: actor, updated_at: new Date().toISOString() });
+      const id = Math.trunc(a.post_id);
+      let media_url = link.public_url;
+      if (isImage && !a.reset) {
+        const before = (await q.get(`posts?id=eq.${id}&select=media_url`))?.[0];
+        if (!before) throw new Error('Opslaget findes ikke');
+        // Billeder til karruseller lægges til listen; en gammel video eller et Drev-link ryger ud
+        const keep = String(before.media_url || '').split(/\s*\n\s*/).filter(u => /\.(jpe?g|png)(\?|$)/i.test(u));
+        media_url = [...keep, link.public_url].join('\n');
+      }
+      const p = await q.patch(`posts?id=eq.${id}`, { media_url, updated_by: actor, updated_at: new Date().toISOString() });
       if (!p) throw new Error('Opslaget findes ikke');
-      await log(q, actor, 'upload_link', `Upload-link til video på "${p.title}"`, 'post', p.id);
+      await log(q, actor, 'upload_link', `Upload-link til ${isImage ? 'billede' : 'video'} på "${p.title}"`, 'post', p.id);
     }
-    return { ...link, how: 'PUT filen til upload_url inden for 2 timer. Content-Type: video/mp4 (eller video/quicktime for .mov).' };
+    const type = isImage ? (ext === 'png' ? 'image/png' : 'image/jpeg') : (ext === 'mov' ? 'video/quicktime' : ext === 'webm' ? 'video/webm' : 'video/mp4');
+    return { ...link, content_type: type, how: `PUT filen til upload_url inden for 2 timer med Content-Type: ${type}.${isImage ? ' Billedet er lagt til som ny linje i media_url; kald igen for næste billede.' : ''}` };
   },
 
   async import_media(q, a, actor) {
