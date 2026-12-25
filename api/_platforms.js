@@ -169,16 +169,20 @@ export async function syncAll(q) {
       const mine = posts.filter((x) => familyOf(x.platform) === p).map((x) => ({ ...x, ext: externalId(p, x.post_url) })).filter((x) => x.ext);
       const s = await P.fetchStats(c, [...new Set(mine.map((x) => x.ext))]);
       await saveConn(q, p, { ...c, account: s.account, last_sync: new Date().toISOString(), last_error: null });
-      await q.upsert('channel_stats', [{ platform: p, day: today(), followers: s.followers, views: s.views, updated_by: 'api', updated_at: new Date().toISOString() }], 'platform,day');
+      // Platforme svarer af og til med 0 visninger på alt (fx TikTok-sandbox). Tal kan ikke falde, så nuller overskriver aldrig rigtige tal.
+      const prevTotal = Number((await q.one(`channel_stats?platform=eq.${p}&views=gt.0&order=day.desc&limit=1&select=views`))?.views || 0);
+      const glitch = !s.views && prevTotal > 0;
+      await q.upsert('channel_stats', [{ platform: p, day: today(), followers: s.followers, views: glitch ? prevTotal : s.views, updated_by: 'api', updated_at: new Date().toISOString() }], 'platform,day');
       let updated = 0;
       for (const x of mine) {
         const n = s.items[x.ext];
-        if (!n) continue;
-        const row = { views: n.views, likes: n.likes, comments: n.comments, ...(n.shares != null ? { shares: n.shares } : {}),
+        if (!n || glitch) continue;
+        const keep = (k, v) => Math.max(Number(v) || 0, Number(x[k]) || 0);
+        const row = { views: keep('views', n.views), likes: keep('likes', n.likes), comments: keep('comments', n.comments), ...(n.shares != null ? { shares: keep('shares', n.shares) } : {}),
           ...(n.stayed_pct != null ? { stayed_pct: n.stayed_pct } : {}), ...(n.avg_view_pct != null ? { avg_view_pct: n.avg_view_pct } : {}) };
         if (Object.keys(row).some((k) => Number(row[k]) !== Number(x[k]))) { await q.patch(`posts?id=eq.${x.id}`, { ...row, updated_by: 'api' }); updated++; }
       }
-      out[p] = { connected: true, account: s.account, followers: s.followers, views: s.views, posts_updated: updated, ...(s.analytics_error ? { analytics_error: s.analytics_error } : {}) };
+      out[p] = { connected: true, account: s.account, followers: s.followers, views: glitch ? prevTotal : s.views, posts_updated: updated, ...(glitch ? { warning: 'platformen svarede 0 visninger; gamle tal beholdt' } : {}), ...(s.analytics_error ? { analytics_error: s.analytics_error } : {}) };
     } catch (e) {
       await saveConn(q, p, { ...c0, last_error: String(e.message || e).slice(0, 300), last_error_at: new Date().toISOString() }).catch(() => {});
       out[p] = { connected: true, error: String(e.message || e).slice(0, 300) };
